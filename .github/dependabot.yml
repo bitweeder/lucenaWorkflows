@@ -1,0 +1,9 @@
+version: 2
+updates:
+# The workflows' pinned actions (`uses: …@<sha> # <tag>`). The composite
+# actions in `actions/` only run shell steps; pin any action they come to use
+# the same way, and add their directories here.
+- package-ecosystem: "github-actions"
+  directory: "/"
+  schedule:
+    interval: "weekly"

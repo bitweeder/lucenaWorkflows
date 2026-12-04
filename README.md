@@ -1,0 +1,94 @@
+# lucenaWorkflows
+
+Shared CI, release automation and CMake modules for Lucena projects, extracted from [lucenaBAL](https://github.com/bitweeder/lucenaBAL). Projects call the reusable workflows and composite actions by version (`@v1`) and fetch the CMake modules at the same version, so a fix here reaches every project when it moves to the new version.
+
+New projects start from the Copier template [lucenaRepoT](https://github.com/bitweeder/lucenaRepoT), which writes the thin per-repository files (caller workflows, `CMakeLists.txt`, version file, settings script) that point here. Existing projects can adopt it the same way (see its README), or wire up the pieces below by hand.
+
+These GitHub modules are Claude-generated. The package is still being evaluated, and is very likely not ready for general use.
+
+## What's here
+
+### Reusable workflows (`.github/workflows/`)
+
+| Workflow | Does | Caller grants |
+|---|---|---|
+| `cmake-matrix.yml` | Configures, builds and tests a CMake project on macOS (Xcode), Ubuntu (GCC), Windows (MSVC) and Windows (clang-cl), each with the newest released toolchain on the newest runner image. Optionally builds extra targets, checks that configuring leaves tracked files alone, checks a release tag against the project's version, and packs and checks packages. | `contents: read` |
+| `changes.yml` | Decides whether a push changes anything but documentation (`.github/docs-only.txt`), and defers a merge that `bump-version.yml` will bump to the bump commit. Outputs `code` and `deferred`. | `contents: read`, `pull-requests: read` |
+| `bump-version.yml` | On a merged pull request, bumps the patch version (or major, minor, or none by label `version:major`, `version:minor`, `version:none`), regenerates the files that carry it, and pushes, as a GitHub App. Docs-only merges aren't bumped. | nothing (`permissions: {}`) |
+| `tag-release.yml` | Run by hand: sets the version (or keeps it), commits, and tags `v<version>`, as a GitHub App, which starts the caller's tag CI. | nothing |
+| `draft-release.yml` | On a tag, creates a draft release holding the run's `package-*` artifacts. | `contents: write` |
+| `doxygen-pages.yml` | Builds Doxygen docs with a pinned Doxygen and publishes them to GitHub Pages. | `contents: read`, `pages: write`, `id-token: write` |
+
+Each file's header documents its inputs and shows a caller. A workflow can't hold more permissions than its caller grants, so callers grant at least the column above.
+
+### Composite actions (`actions/`)
+
+- `ci-result`: the body of the `CI Result` job, the one check to require. It passes when every needed job succeeded or was skipped as docs-only, and fails otherwise. The job itself has to be in the caller, since it must `need` the caller's jobs.
+- `docs-only`: classifies a range of commits (used by `changes.yml` and `bump-version.yml`).
+- `version-commit`: bumps or sets the version, commits, optionally tags, and pushes, as the App's bot (used by `bump-version.yml` and `tag-release.yml`).
+- `select-toolchain`: picks the newest released compiler on the runner (used by `cmake-matrix.yml` and `doxygen-pages.yml`).
+
+### CMake modules (`cmake/`)
+
+| Module | Provides |
+|---|---|
+| `LucenaProject` | Rejects in-source builds; `lucena_project_defaults()` (C++ standard, extensions off, hidden visibility, module scanning off) and `LUCENA_MSVC_FRONTEND`. |
+| `LucenaVersion` | `lucena_generate_files()`: writes version-carrying files (e.g. a version header) into the source tree from templates; `lucena_version_string()`. |
+| `LucenaSetVersion` | A `cmake -P` script that shows, bumps or sets the version in a `.cmake` or plain `VERSION` file and regenerates those files. |
+| `LucenaFormat` | `lucena_add_format_targets()`: `format` and `format-dry` with clang-format. |
+| `LucenaGoogleTest` | `lucena_fetch_googletest()`: GoogleTest set up so it never reaches the package, and so MSVC-style front ends don't get two `/std:` flags. |
+| `LucenaPackage` | `lucena_install_package()`: install rules, CMake package files and CPack for header-only libraries, compiled libraries and applications. |
+| `LucenaInstallTest` | `lucena_add_install_test()`: installs the build tree, checks nothing strays outside the package's directories, and builds a `find_package` consumer against it. |
+| `LucenaTargetPlatform` | `lucena_target_platform()`: `<PREFIX>_TARGET_OS_*` and `<PREFIX>_PACKAGING_API` definitions, applied in the consumer's configure for platform-independent packages. |
+
+Each module's header documents its functions. A project fetches them like this (lucenaRepoT writes it as `cmake/LucenaBootstrap.cmake`):
+
+```cmake
+include (FetchContent)
+FetchContent_Declare (
+	lucenaWorkflows
+	GIT_REPOSITORY https://github.com/bitweeder/lucenaWorkflows.git
+	GIT_TAG v1
+	GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable (lucenaWorkflows)
+list (APPEND CMAKE_MODULE_PATH "${lucenaworkflows_SOURCE_DIR}/cmake")
+```
+
+This repository has no top-level `CMakeLists.txt`, so `FetchContent_MakeAvailable` only downloads it. To work offline or against a local checkout, configure with `-DFETCHCONTENT_SOURCE_DIR_LUCENAWORKFLOWS=/path/to/lucenaWorkflows`. A package that uses `PLATFORM_PREFIX` installs its own copy of `LucenaTargetPlatform.cmake`, so its consumers never need this repository.
+
+### Settings (`tools/settings/`)
+
+Branch rulesets, labels, Pages, variables and secrets aren't files, so `apply-settings.sh` applies them with `gh`. Run it by hand from the repository's directory as an administrator; `--dry-run` prints every call first, and running it again is harmless. A typical run:
+
+```sh
+tools/settings/apply-settings.sh --app-slug <release-app> --pages \
+	--secret RELEASE_APP_CLIENT_ID=<client-id> \
+	--secret RELEASE_APP_PRIVATE_KEY=@<app>.private-key.pem
+```
+
+It creates the `version:*` labels and a ruleset on the default branch that requires `CI Result` and blocks deletion and force-pushes, with the release App allowed to bypass it. It also adds a ruleset that lets only the App (and any bypassers) create, move or delete `v*` tags. See the script's header for every option.
+
+These steps stay manual:
+- **The release App.** Create a GitHub App with Repository permissions → Contents: Read and write, and no webhook. Install it on each repository, or once on all of them, and store its client ID and a private key as each repository's secrets. Personal accounts have no organization secrets, so callers pass them to `bump-version.yml` and `tag-release.yml` explicitly. `secrets: inherit` only works within an organization.
+- **Classic branch protection.** Remove any that duplicates the ruleset: classic protection can't let an App bypass required checks.
+- **Actions access.** While this repository is private, other repositories can use its workflows only if its Settings → Actions → Access allows repositories owned by the user. `tools/settings/self.sh` sets that.
+
+## Versioning
+
+Releases are tagged `vX.Y.Z` by `tools/release.sh`, which also moves the major tag `vX` that consumers pin. Inside a major version, a caller never needs to change: inputs are only added, with defaults that keep the old behaviour. Anything else starts a new major version.
+
+The reusable workflows call this repository's actions at `@v1`, because a reusable workflow can't name the ref it was called at. So `v1` must exist before any workflow here can run, `Self Test` included. To bootstrap a new repository: push `main`, run `tools/release.sh 1.0.0`, then rerun `Self Test`. A new major version must update those `@v1` references in the same release.
+
+## Developing
+
+```sh
+tests/run-tests.sh            # the CMake scripts and the actions' scripts, offline
+tests/run-tests.sh --fixture  # plus tests/fixture, as a header-only and a compiled library
+```
+
+`Self Test` (`.github/workflows/self-test.yml`) runs both, lints the workflows (actionlint) and scripts (shellcheck), and runs `cmake-matrix.yml` on the fixture on every platform. Its `Self Test Result` check is the one to require.
+
+## License
+
+[University of Illinois/NCSA Open Source License](LICENSE.md).

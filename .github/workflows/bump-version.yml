@@ -1,0 +1,140 @@
+---
+# Lucena Workflows
+# “bump-version.yml”
+# Copyright © 2026 Lucena
+# All Rights Reserved
+#
+# This file is distributed under the University of Illinois Open Source
+# License. See LICENSE.md for details.
+#
+# Reusable workflow: bumps the project's version when a pull request is
+# merged into the main branch, and commits it with the regenerated files that
+# carry it (see `cmake/LucenaSetVersion.cmake`). The patch number goes up
+# unless the pull request has one of these labels:
+#   version:major   bump the major version
+#   version:minor   bump the minor version
+#   version:none    leave the version alone
+# A merge that changes only documentation (the repository's
+# `.github/docs-only.txt`) leaves the version alone too. Releases set their
+# version through `tag-release.yml` instead.
+#
+# The caller runs on `pull_request_target`, so it has write access even for
+# pull requests from forks. That’s safe only because this checks out the main
+# branch, never the pull request’s code, and reads nothing from the pull
+# request but its number, labels and commit hashes; keep it that way.
+# Triggering on merges rather than pushes also means its own commits, and
+# `tag-release.yml`’s, don’t bump again.
+#
+#   on:
+#     pull_request_target:
+#       types: [closed]
+#       branches: [main]
+#   permissions: {}
+#   concurrency:
+#     group: version-main
+#     cancel-in-progress: false
+#   jobs:
+#     bump:
+#       if: github.event.pull_request.merged
+#       uses: bitweeder/lucenaWorkflows/.github/workflows/bump-version.yml@v1
+#       with:
+#         version-file: cmake/Version.cmake
+#       secrets:
+#         app-client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+#         app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+#
+# It pushes with a GitHub App token: the App needs Contents read and write on
+# the repository and must be allowed to bypass the main branch's ruleset. Its
+# pushes also start the caller's CI, unlike `GITHUB_TOKEN`’s. Give the caller
+# and `tag-release.yml`'s caller the same concurrency group, queued rather
+# than cancelled, so only one changes the version at a time and back-to-back
+# merges each get their bump.
+
+name: Bump Version
+
+on:
+  workflow_call:
+    inputs:
+      version-file:
+        description: "The version file, relative to the repository root"
+        type: string
+        required: true
+      main-branch:
+        description: "The branch to bump"
+        type: string
+        default: main
+      patterns-file:
+        description: "The repository's list of docs-only patterns"
+        type: string
+        default: .github/docs-only.txt
+    secrets:
+      app-client-id:
+        required: true
+      app-private-key:
+        required: true
+
+permissions: {}
+
+jobs:
+  bump:
+    name: Bump Version
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Choose Bump
+      id: level
+      env:
+        LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+      shell: bash
+      run: |
+        has() { jq -e --arg l "$1" 'index($l) != null' <<<"${LABELS}" > /dev/null; }
+        if has "version:none"; then level=none
+        elif has "version:major"; then level=major
+        elif has "version:minor"; then level=minor
+        else level=patch
+        fi
+        echo "Bump: ${level}"
+        echo "level=${level}" >> "${GITHUB_OUTPUT}"
+
+    - name: Get App Token
+      if: steps.level.outputs.level != 'none'
+      id: app
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ secrets.app-client-id }}
+        private-key: ${{ secrets.app-private-key }}
+
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      if: steps.level.outputs.level != 'none'
+      with:
+        ref: ${{ inputs.main-branch }}
+        fetch-depth: 0
+        token: ${{ steps.app.outputs.token }}
+
+    # From the pull request's base to its merge commit, both on the main
+    # branch. The base may be older than the main branch was at the merge,
+    # which only adds other merges' changes: it can turn a docs-only merge
+    # into a bump, never the reverse.
+    - name: Classify Changes
+      if: steps.level.outputs.level != 'none'
+      id: changes
+      uses: bitweeder/lucenaWorkflows/actions/docs-only@v1
+      with:
+        base: ${{ github.event.pull_request.base.sha }}
+        head: ${{ github.event.pull_request.merge_commit_sha }}
+        patterns-file: ${{ inputs.patterns-file }}
+
+    # If the main branch moves while this runs, it starts again from the new
+    # head rather than rebasing over its version lines.
+    - name: Bump and Push
+      if: steps.level.outputs.level != 'none' && steps.changes.outputs.code == 'true'
+      uses: bitweeder/lucenaWorkflows/actions/version-commit@v1
+      with:
+        token: ${{ steps.app.outputs.token }}
+        app-slug: ${{ steps.app.outputs.app-slug }}
+        version-file: ${{ inputs.version-file }}
+        bump: ${{ steps.level.outputs.level }}
+        branch: ${{ inputs.main-branch }}
+        message: "Bump version to {version} (#${{ github.event.pull_request.number }})"
+
+...

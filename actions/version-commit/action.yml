@@ -1,0 +1,90 @@
+# Lucena Workflows
+# “actions/version-commit/action.yml”
+# Copyright © 2026 Lucena
+# All Rights Reserved
+#
+# This file is distributed under the University of Illinois Open Source
+# License. See LICENSE.md for details.
+#
+# Bumps or sets the version on a branch with `cmake/LucenaSetVersion.cmake`,
+# commits it as the App's bot, and pushes; optionally tags the result
+# `v<version>`. See `version-commit.sh` beside this file. Used by
+# `bump-version.yml` and `tag-release.yml`; the checkout must be of `branch`,
+# with full history, using the App's token. Needs CMake on the runner.
+
+name: Version Commit
+description: Commit a version change, and optionally tag it, as a GitHub App
+
+inputs:
+  token:
+    description: "The GitHub App installation token the checkout uses"
+    required: true
+  app-slug:
+    description: "The App's slug, for the commit's author"
+    required: true
+  version-file:
+    description: "The version file, relative to the repository root"
+    required: true
+  bump:
+    description: "major, minor or patch"
+    required: false
+    default: ""
+  version:
+    description: "X.Y.Z or X.Y.Z.T; with neither this nor bump, the current version"
+    required: false
+    default: ""
+  branch:
+    description: "The branch to commit to"
+    required: false
+    default: main
+  message:
+    description: "The commit message; `{version}` becomes the version"
+    required: true
+  tag:
+    description: "`true` to tag the result `v<version>` and push the tag"
+    required: false
+    default: "false"
+  dry-run:
+    description: "`true` to show the commit and tag without pushing"
+    required: false
+    default: "false"
+  attempts:
+    description: "How many times to start over when the push is rejected"
+    required: false
+    default: "3"
+
+outputs:
+  version:
+    description: "The version committed (the tweak only when it isn't 0)"
+    value: ${{ steps.commit.outputs.version }}
+  sha:
+    description: "The commit the branch (and tag) points at"
+    value: ${{ steps.commit.outputs.sha }}
+
+runs:
+  using: composite
+  steps:
+  - name: Commit Version
+    id: commit
+    shell: bash
+    env:
+      GH_TOKEN: ${{ inputs.token }}
+      APP_SLUG: ${{ inputs.app-slug }}
+      VERSION_FILE: ${{ inputs.version-file }}
+      BUMP: ${{ inputs.bump }}
+      VERSION: ${{ inputs.version }}
+      BRANCH: ${{ inputs.branch }}
+      MESSAGE: ${{ inputs.message }}
+      TAG: ${{ inputs.tag }}
+      DRY_RUN: ${{ inputs.dry-run }}
+      ATTEMPTS: ${{ inputs.attempts }}
+    run: |
+      set -euo pipefail
+      bot="${APP_SLUG}[bot]"
+      bot_id="$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)"
+      git config user.name "${bot}"
+      git config user.email "${bot_id}+${bot}@users.noreply.github.com"
+
+      SET_VERSION="${GITHUB_ACTION_PATH}/../../cmake/LucenaSetVersion.cmake" \
+        bash "${GITHUB_ACTION_PATH}/version-commit.sh" | tee "${RUNNER_TEMP}/version-commit.out"
+      grep -E '^(version|sha)=' "${RUNNER_TEMP}/version-commit.out" >> "${GITHUB_OUTPUT}"

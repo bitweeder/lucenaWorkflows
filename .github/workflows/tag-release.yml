@@ -1,0 +1,110 @@
+---
+# Lucena Workflows
+# “tag-release.yml”
+# Copyright © 2026 Lucena
+# All Rights Reserved
+#
+# This file is distributed under the University of Illinois Open Source
+# License. See LICENSE.md for details.
+#
+# Reusable workflow: cuts a release. With a version, it sets the main branch
+# to that version (the version file and the files generated from it) and
+# commits it; without one, it releases the main branch's current version.
+# Either way it then tags that commit `v<version>` and pushes the tag, which
+# starts the caller's tag CI (the matrix, the packages and
+# `draft-release.yml`'s draft, which the maintainer reviews and publishes).
+#
+#   on:
+#     workflow_dispatch:
+#       inputs:
+#         version:
+#           description: "Version to release, X.Y.Z or X.Y.Z.T; empty releases main's current version"
+#           type: string
+#           default: ""
+#         dry_run:
+#           description: "Show the commit and tag without pushing them"
+#           type: boolean
+#           default: false
+#   permissions: {}
+#   concurrency:
+#     group: version-main
+#     cancel-in-progress: false
+#   jobs:
+#     release:
+#       uses: bitweeder/lucenaWorkflows/.github/workflows/tag-release.yml@v1
+#       with:
+#         version-file: cmake/Version.cmake
+#         version: ${{ inputs.version }}
+#         dry-run: ${{ inputs.dry_run }}
+#       secrets:
+#         app-client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+#         app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+#
+# Versions are set here, not by tagging a commit by hand, because a tag can’t
+# carry a version commit made after it. A tag pushed by hand still works if it
+# matches the version in the source; `cmake-matrix.yml` fails it otherwise.
+# It pushes with a GitHub App token, because the main branch is protected,
+# and because a tag pushed with `GITHUB_TOKEN` wouldn’t start the caller's CI.
+
+name: Tag Release
+
+on:
+  workflow_call:
+    inputs:
+      version-file:
+        description: "The version file, relative to the repository root"
+        type: string
+        required: true
+      version:
+        description: "X.Y.Z or X.Y.Z.T; empty releases the current version"
+        type: string
+        default: ""
+      dry-run:
+        description: "Show the commit and tag without pushing them"
+        type: boolean
+        default: false
+      main-branch:
+        description: "The branch to release from"
+        type: string
+        default: main
+    secrets:
+      app-client-id:
+        required: true
+      app-private-key:
+        required: true
+
+permissions: {}
+
+jobs:
+  release:
+    name: Tag Release
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Get App Token
+      id: app
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ secrets.app-client-id }}
+        private-key: ${{ secrets.app-private-key }}
+
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        ref: ${{ inputs.main-branch }}
+        fetch-depth: 0
+        token: ${{ steps.app.outputs.token }}
+
+    - name: Set Version and Tag
+      uses: bitweeder/lucenaWorkflows/actions/version-commit@v1
+      with:
+        token: ${{ steps.app.outputs.token }}
+        app-slug: ${{ steps.app.outputs.app-slug }}
+        version-file: ${{ inputs.version-file }}
+        version: ${{ inputs.version }}
+        branch: ${{ inputs.main-branch }}
+        message: "Set version to {version}"
+        tag: "true"
+        dry-run: ${{ inputs.dry-run }}
+        attempts: "1"
+
+...

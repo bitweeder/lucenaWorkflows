@@ -1,0 +1,47 @@
+# Lucena Workflows
+# “actions/docs-only/action.yml”
+# Copyright © 2026 Lucena
+# All Rights Reserved
+#
+# This file is distributed under the University of Illinois Open Source
+# License. See LICENSE.md for details.
+#
+# Classifies the changes from `base` to `head` as documentation only or not,
+# using `docs-only.sh` beside this file. The repository must be checked out
+# with both commits (`fetch-depth: 0`).
+
+name: Docs-Only Changes
+description: Decide whether a range of commits changes anything but documentation
+
+inputs:
+  base:
+    description: "The commit to compare from; empty or all zeros means the tests run"
+    required: true
+  head:
+    description: "The commit to compare to"
+    required: false
+    default: HEAD
+  patterns-file:
+    description: "The repository's list of docs-only patterns"
+    required: false
+    default: .github/docs-only.txt
+
+outputs:
+  code:
+    description: "`true` when anything but documentation changed (or it can't tell)"
+    value: ${{ steps.classify.outputs.code }}
+
+runs:
+  using: composite
+  steps:
+  - name: Classify
+    id: classify
+    shell: bash
+    env:
+      BASE: ${{ inputs.base }}
+      HEAD_REF: ${{ inputs.head }}
+      PATTERNS: ${{ inputs.patterns-file }}
+    run: |
+      set -euo pipefail
+      bash "${GITHUB_ACTION_PATH}/docs-only.sh" "${BASE}" "${HEAD_REF}" "${PATTERNS}" \
+        | tee -a "${GITHUB_OUTPUT}"

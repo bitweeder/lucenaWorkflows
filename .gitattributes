@@ -1,0 +1,4 @@
+# Scripts run on Linux and macOS runners, and under Git Bash on Windows ones.
+*.sh text eol=lf
+*.yml text eol=lf
+*.cmake text eol=lf

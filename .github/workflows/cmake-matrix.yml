@@ -1,0 +1,591 @@
+---
+# Lucena Workflows
+# “cmake-matrix.yml”
+# Copyright © 2024-2026 Lucena
+# All Rights Reserved
+#
+# This file is distributed under the University of Illinois Open Source
+# License. See LICENSE.md for details.
+#
+# Reusable workflow: configures, builds and tests a CMake project on a matrix
+# of platforms, optionally builds extra targets, and optionally packs the
+# install tree with `cpack`, checks the package with a `find_package`
+# consumer, and uploads it as an artifact (`package-<id>`) for
+# `draft-release.yml`. Call it from the project's own workflows:
+#
+#   build:
+#     uses: bitweeder/lucenaWorkflows/.github/workflows/cmake-matrix.yml@v1
+#     with:
+#       configure-args: |
+#         -DFOO_BUILD_EXTRA_TESTS=ON
+#
+# Entries (the `entries` input) are either a JSON array of entry objects or a
+# comma-separated list of the default entries' ids or aliases; empty means
+# every default entry:
+#   id                         alias     runner
+#   macOS-AppleClang-libcpp    macos     macOS, newest released Xcode
+#   linux64-gcc-libstdcpp      linux     Ubuntu, newest versioned GCC
+#   win64-msvc-microsoft       msvc      Windows, MSVC, Ninja
+#   win64-clangcl-microsoft    clang-cl  Windows, clang-cl with the MSVC STL, Ninja
+# An entry object has `id` (artifact names), `name` (the check's name), `os`
+# (the runner), and optionally `build_type` (default Release), `generator`,
+# `compiler` (`clang-cl` on Windows), `environment_script` (relative to the
+# Visual Studio installation; set it on Windows) and `experimental`
+# (`continue-on-error`, while an entry is brought up).
+#
+# The Windows entries use Ninja inside the Visual Studio environment rather
+# than the Visual Studio generator, where every configure-time compile is a
+# separate MSBuild project build that costs seconds. Configure saves the
+# environment (`environment_script_output.txt`), and every later step that
+# compiles or runs `ctest` replays it. Tool versions aren't pinned: each
+# runner is the newest LTS (or equivalent) image, and the newest released
+# toolchain on it is chosen (see `actions/select-toolchain`).
+#
+# Based on examples presented by Cristian Adam at <https://cristianadam.eu/20191222/using-github-actions-with-c-plus-plus-and-cmake/>.
+# Uses CMake as a multiplatform scripting language to simplify management.
+
+name: Build and Test
+
+on:
+  workflow_call:
+    inputs:
+      entries:
+        description: "JSON array of matrix entries, or comma-separated default ids/aliases; empty for all defaults"
+        type: string
+        default: ""
+      source-dir:
+        description: "The project's source directory, relative to the repository root"
+        type: string
+        default: "."
+      configure-args:
+        description: "Extra configure arguments, one per line; a line may contain `;`"
+        type: string
+        default: ""
+      extra-targets:
+        description: "Targets to build after the tests, one per line, keeping going after errors"
+        type: string
+        default: ""
+      run-tests:
+        description: "Run `ctest`; it fails when there are no tests"
+        type: boolean
+        default: true
+      check-tree:
+        description: "Fail if configuring changes tracked files, e.g. a stale generated version header (not on Windows)"
+        type: boolean
+        default: true
+      check-tag:
+        description: "On a `v*` tag, fail unless the tag is `v<CMAKE_PROJECT_VERSION>`"
+        type: boolean
+        default: true
+      package:
+        description: "Entries that run `cpack` and upload `package-<id>`: `all`, or comma-separated ids (no spaces); empty for none"
+        type: string
+        default: ""
+      consumer-dir:
+        description: "A `find_package` consumer project to build against each unpacked package"
+        type: string
+        default: ""
+      consumer-executable:
+        description: "The consumer's executable, run after it's built"
+        type: string
+        default: ""
+      consumer-args:
+        description: "Extra configure arguments for the consumer, one per line"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  entries:
+    name: Matrix
+    runs-on: ubuntu-latest
+    outputs:
+      entries: ${{ steps.entries.outputs.entries }}
+
+    steps:
+    - name: Choose Entries
+      id: entries
+      env:
+        ENTRIES: ${{ inputs.entries }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        defaults='[
+          {"id": "macOS-AppleClang-libcpp", "alias": "macos",
+           "name": "macOS/Xcode/libc++", "os": "macos-26"},
+          {"id": "linux64-gcc-libstdcpp", "alias": "linux",
+           "name": "Ubuntu-LTS/gcc/libstdc++", "os": "ubuntu-26.04"},
+          {"id": "win64-msvc-microsoft", "alias": "msvc",
+           "name": "Windows-Server/MSVS/Microsoft", "os": "windows-2025-vs2026",
+           "generator": "Ninja", "compiler": "cl",
+           "environment_script": "VC/Auxiliary/Build/vcvars64.bat"},
+          {"id": "win64-clangcl-microsoft", "alias": "clang-cl",
+           "name": "Windows-Server/clang-cl/Microsoft", "os": "windows-2025-vs2026",
+           "generator": "Ninja", "compiler": "clang-cl",
+           "environment_script": "VC/Auxiliary/Build/vcvars64.bat"}
+        ]'
+
+        trimmed="$(tr -d '[:space:]' <<<"${ENTRIES}")"
+        if [ -z "${trimmed}" ]; then
+          entries="${defaults}"
+        elif [ "${trimmed:0:1}" = "[" ]; then
+          entries="${ENTRIES}"
+        else
+          entries="$(jq --arg want "${trimmed}" '
+            ($want | split(",")) as $w
+            | [.[] | select(.id as $i | .alias as $a | $w | index($i) or index($a))]' \
+            <<<"${defaults}")"
+          wanted="$(tr ',' '\n' <<<"${trimmed}" | grep -c .)"
+          found="$(jq length <<<"${entries}")"
+          [ "${wanted}" = "${found}" ] \
+          || { echo "::error::Unknown entry in “${ENTRIES}”"; exit 1; }
+        fi
+
+        entries="$(jq -c '[.[] | {build_type: "Release"} + . ]' <<<"${entries}")"
+        jq -e 'length > 0 and all(.[]; has("id") and has("name") and has("os"))' \
+          <<<"${entries}" > /dev/null \
+        || { echo "::error::Every entry needs id, name and os"; exit 1; }
+        jq . <<<"${entries}"
+        echo "entries=${entries}" >> "${GITHUB_OUTPUT}"
+
+  build:
+    name: ${{ matrix.config.name }}
+    needs: entries
+    runs-on: ${{ matrix.config.os }}
+    continue-on-error: ${{ matrix.config.experimental || false }}
+    env:
+      # Make every `ctest` invocation print the output of failing tests.
+      CTEST_OUTPUT_ON_FAILURE: 1
+      PACK: ${{ inputs.package == 'all' || contains(format(',{0},', inputs.package), format(',{0},', matrix.config.id)) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        config: ${{ fromJSON(needs.entries.outputs.entries) }}
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+    - uses: bitweeder/lucenaWorkflows/actions/select-toolchain@v1
+      with:
+        windows-compiler: ${{ matrix.config.compiler || 'cl' }}
+
+    - name: Configure
+      shell: cmake -P {0}
+      env:
+        CONFIGURE_ARGS: ${{ inputs.configure-args }}
+        SOURCE_DIR: ${{ inputs.source-dir }}
+      run: |
+        # Set up the Visual Studio environment, since we’re not coming in
+        # through the Developer Command Prompt, and save it for later steps.
+        if ("${{ runner.os }}" STREQUAL "Windows"
+            AND NOT "x${{ matrix.config.environment_script }}" STREQUAL "x")
+          find_program(
+            vswhere_exec
+            NAMES vswhere
+            PATHS
+              "$ENV{ProgramFiles\(x86\)}/Microsoft Visual Studio/Installer"
+              "$ENV{ProgramFiles}/Microsoft Visual Studio/Installer"
+            REQUIRED
+          )
+
+          # Deliberately unpinned: the newest released (not preview) Visual
+          # Studio on the image.
+          execute_process(
+            COMMAND "${vswhere_exec}" -products * -latest -property installationPath
+            OUTPUT_VARIABLE vs_install_path
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+          )
+
+          execute_process(
+            COMMAND "${vswhere_exec}" -path "${vs_install_path}" -property catalog_productDisplayVersion
+            OUTPUT_VARIABLE vs_version
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+          )
+
+          message(STATUS "Using Visual Studio ${vs_version} at ${vs_install_path}")
+
+          execute_process(
+            COMMAND "${vs_install_path}/${{ matrix.config.environment_script }}" && set
+            OUTPUT_FILE environment_script_output.txt
+            RESULT_VARIABLE result
+          )
+
+          if (NOT result EQUAL 0)
+            message(FATAL_ERROR "Converting Windows env failed: ${result}")
+          endif()
+
+          file(STRINGS environment_script_output.txt output_lines)
+
+          foreach(line IN LISTS output_lines)
+            if (line MATCHES "^([a-zA-Z0-9_-]+)=(.*)$")
+              set(ENV{${CMAKE_MATCH_1}} "${CMAKE_MATCH_2}")
+            endif()
+          endforeach()
+        endif()
+
+        set(generator_args)
+
+        if (NOT "x${{ matrix.config.generator }}" STREQUAL "x")
+          set(generator_args -G "${{ matrix.config.generator }}")
+
+          if ("${{ matrix.config.generator }}" STREQUAL "Ninja")
+            find_program(ninja_exec NAMES ninja REQUIRED)
+            message(STATUS "Found Ninja at: ${ninja_exec}")
+          endif()
+        endif()
+
+        # clang-cl comes from Visual Studio’s LLVM directory, which the
+        # environment doesn’t put on `PATH`.
+        if ("${{ matrix.config.compiler }}" STREQUAL "clang-cl")
+          find_program(
+            clang_cl_exec
+            NAMES clang-cl
+            PATHS "${vs_install_path}/VC/Tools/Llvm/x64/bin"
+            NO_DEFAULT_PATH
+            REQUIRED
+          )
+          message(STATUS "Found clang-cl at: ${clang_cl_exec}")
+          list(
+            APPEND generator_args
+              "-DCMAKE_C_COMPILER=${clang_cl_exec}"
+              "-DCMAKE_CXX_COMPILER=${clang_cl_exec}"
+          )
+        endif()
+
+        # One argument per line; a `;` inside a line (a CMake list) is kept.
+        set(extra_args "$ENV{CONFIGURE_ARGS}")
+        string(REPLACE ";" "\\;" extra_args "${extra_args}")
+        string(REPLACE "\n" ";" extra_args "${extra_args}")
+
+        if ("$ENV{PACK}" STREQUAL "true")
+          list(APPEND extra_args "-DLUCENA_PACKAGE_SUFFIX=${{ matrix.config.id }}")
+        endif()
+
+        execute_process(
+          COMMAND
+            cmake
+              -S "$ENV{SOURCE_DIR}"
+              -B build
+              ${generator_args}
+              -DCMAKE_BUILD_TYPE=${{ matrix.config.build_type }}
+              ${extra_args}
+          RESULT_VARIABLE result
+        )
+
+        if (NOT result EQUAL 0)
+          message(FATAL_ERROR "CMake configure failed: ${result}")
+        endif()
+
+    # Configure regenerates tracked files (such as a version header) from
+    # their sources; a difference means the commit's copies are stale. Not on
+    # Windows, whose checkout converts line endings.
+    - name: Check Tree
+      if: inputs.check-tree && runner.os != 'Windows'
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+          git status --short --untracked-files=no
+          git diff
+          echo "::error::Configuring changed tracked files; regenerate and commit them"
+          exit 1
+        fi
+
+    # A release tag must name the version it builds, or its packages and
+    # release are mislabeled; `tag-release.yml` makes tags that match.
+    - name: Check Tag
+      if: inputs.check-tag && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+      shell: bash
+      env:
+        REF_NAME: ${{ github.ref_name }}
+      run: |
+        set -euo pipefail
+        version="$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' build/CMakeCache.txt | tr -d '\r')"
+        echo "Version: ${version}"
+        if [ "v${version}" != "${REF_NAME}" ]; then
+          echo "::error::Tag ${REF_NAME} doesn't match the source's version ${version}"
+          exit 1
+        fi
+
+    - name: Build
+      id: build
+      shell: cmake -P {0}
+      run: |
+        if ("${{ runner.os }}" STREQUAL "Windows"
+            AND NOT "x${{ matrix.config.environment_script }}" STREQUAL "x")
+          file(STRINGS environment_script_output.txt output_lines)
+
+          foreach(line IN LISTS output_lines)
+            if (line MATCHES "^([a-zA-Z0-9_-]+)=(.*)$")
+              set(ENV{${CMAKE_MATCH_1}} "${CMAKE_MATCH_2}")
+            endif()
+          endforeach()
+        endif()
+
+        execute_process(
+          COMMAND cmake --build build --config ${{ matrix.config.build_type }}
+          RESULT_VARIABLE result
+        )
+
+        if (NOT result EQUAL 0)
+          message(FATAL_ERROR "CMake build failed: ${result}")
+        endif()
+
+    - name: Test
+      id: test
+      if: inputs.run-tests
+      shell: cmake -P {0}
+      run: |
+        # Tests may configure and build clients with the same compiler (an
+        # install test does), which needs the environment too.
+        if ("${{ runner.os }}" STREQUAL "Windows"
+            AND NOT "x${{ matrix.config.environment_script }}" STREQUAL "x")
+          file(STRINGS environment_script_output.txt output_lines)
+
+          foreach(line IN LISTS output_lines)
+            if (line MATCHES "^([a-zA-Z0-9_-]+)=(.*)$")
+              set(ENV{${CMAKE_MATCH_1}} "${CMAKE_MATCH_2}")
+            endif()
+          endforeach()
+        endif()
+
+        include(ProcessorCount)
+        ProcessorCount(N)
+
+        # `-C` is required with multi-config generators; without it, `add_test`
+        # tests are reported as unavailable and `gtest_discover_tests`
+        # registers nothing. `--no-tests=error` keeps an empty run from passing.
+        execute_process(
+          COMMAND
+            ctest
+              -j ${N}
+              -C ${{ matrix.config.build_type }}
+              --output-on-failure
+              --no-tests=error
+          WORKING_DIRECTORY build
+          RESULT_VARIABLE result
+        )
+
+        if (NOT result EQUAL 0)
+          message(FATAL_ERROR "Running tests failed: ${result}")
+        endif()
+
+    - name: Failed Test Output
+      if: failure() && steps.test.outcome == 'failure'
+      shell: cmake -P {0}
+      run: |
+        if ("${{ runner.os }}" STREQUAL "Windows"
+            AND NOT "x${{ matrix.config.environment_script }}" STREQUAL "x")
+          file(STRINGS environment_script_output.txt output_lines)
+
+          foreach(line IN LISTS output_lines)
+            if (line MATCHES "^([a-zA-Z0-9_-]+)=(.*)$")
+              set(ENV{${CMAKE_MATCH_1}} "${CMAKE_MATCH_2}")
+            endif()
+          endforeach()
+        endif()
+
+        # Rerun only the failed tests, serially, so their complete output is
+        # grouped at the end of the log. The job has already failed, so the
+        # result is ignored.
+        execute_process(
+          COMMAND
+            ctest
+              -C ${{ matrix.config.build_type }}
+              --rerun-failed
+              --output-on-failure
+          WORKING_DIRECTORY build
+        )
+
+    - name: Upload Test Log
+      if: failure() && steps.test.outcome == 'failure'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: test-log-${{ matrix.config.id }}
+        path: build/Testing/Temporary/LastTest*.log
+
+    # Targets kept out of the default build, so a failure in one can't stop
+    # the tests from being built and run; keep going after errors so every
+    # failure is listed.
+    - name: Extra Targets
+      if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.extra-targets != '' }}
+      shell: cmake -P {0}
+      env:
+        EXTRA_TARGETS: ${{ inputs.extra-targets }}
+      run: |
+        if ("${{ runner.os }}" STREQUAL "Windows"
+            AND NOT "x${{ matrix.config.environment_script }}" STREQUAL "x")
+          file(STRINGS environment_script_output.txt output_lines)
+
+          foreach(line IN LISTS output_lines)
+            if (line MATCHES "^([a-zA-Z0-9_-]+)=(.*)$")
+              set(ENV{${CMAKE_MATCH_1}} "${CMAKE_MATCH_2}")
+            endif()
+          endforeach()
+        endif()
+
+        # MSBuild and Xcode already report every failing source in a target.
+        load_cache(build READ_WITH_PREFIX "" CMAKE_GENERATOR)
+        set(keep_going)
+
+        if (CMAKE_GENERATOR STREQUAL "Unix Makefiles")
+          set(keep_going -- -k)
+        elseif (CMAKE_GENERATOR MATCHES "^Ninja")
+          set(keep_going -- -k 0)
+        endif()
+
+        string(REPLACE "\n" ";" targets "$ENV{EXTRA_TARGETS}")
+        set(failed)
+
+        foreach(target IN LISTS targets)
+          string(STRIP "${target}" target)
+
+          if (target STREQUAL "")
+            continue()
+          endif()
+
+          execute_process(
+            COMMAND
+              cmake
+                --build build
+                --config ${{ matrix.config.build_type }}
+                --target ${target}
+                ${keep_going}
+            RESULT_VARIABLE result
+          )
+
+          if (NOT result EQUAL 0)
+            list(APPEND failed ${target})
+          endif()
+        endforeach()
+
+        if (failed)
+          message(FATAL_ERROR "Failed to build: ${failed}")
+        endif()
+
+    # Pack the install tree, then build the consumer against the unpacked
+    # archive, as a user would, before uploading it.
+    - name: Package
+      if: env.PACK == 'true'
+      shell: cmake -P {0}
+      env:
+        CONSUMER_DIR: ${{ inputs.consumer-dir }}
+        CONSUMER_EXE: ${{ inputs.consumer-executable }}
+        CONSUMER_ARGS: ${{ inputs.consumer-args }}
+      run: |
+        if ("${{ runner.os }}" STREQUAL "Windows"
+            AND NOT "x${{ matrix.config.environment_script }}" STREQUAL "x")
+          file(STRINGS environment_script_output.txt output_lines)
+
+          foreach(line IN LISTS output_lines)
+            if (line MATCHES "^([a-zA-Z0-9_-]+)=(.*)$")
+              set(ENV{${CMAKE_MATCH_1}} "${CMAKE_MATCH_2}")
+            endif()
+          endforeach()
+        endif()
+
+        set(config ${{ matrix.config.build_type }})
+
+        execute_process(
+          COMMAND cpack -C ${config}
+          WORKING_DIRECTORY build
+          RESULT_VARIABLE result
+        )
+
+        if (NOT result EQUAL 0)
+          message(FATAL_ERROR "cpack failed: ${result}")
+        endif()
+
+        include(build/CPackConfig.cmake)
+        set(archive "build/${CPACK_PACKAGE_FILE_NAME}.tar.xz")
+
+        if (NOT EXISTS "${archive}")
+          message(FATAL_ERROR "No ${archive}; the consumer check needs a TXZ package")
+        endif()
+
+        file(MAKE_DIRECTORY package)
+        file(GLOB packages "build/${CPACK_PACKAGE_FILE_NAME}.*")
+        file(COPY ${packages} DESTINATION package)
+
+        if ("$ENV{CONSUMER_DIR}" STREQUAL "")
+          return()
+        endif()
+
+        file(REMOVE_RECURSE unpacked consumer)
+        file(MAKE_DIRECTORY unpacked)
+        file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION unpacked)
+        get_filename_component(prefix "unpacked/${CPACK_PACKAGE_FILE_NAME}" ABSOLUTE)
+
+        load_cache(build READ_WITH_PREFIX "" CMAKE_GENERATOR CMAKE_CXX_COMPILER CMAKE_C_COMPILER)
+
+        set(consumer_args)
+
+        foreach(var IN ITEMS CMAKE_C_COMPILER CMAKE_CXX_COMPILER)
+          if (NOT "${${var}}" STREQUAL "")
+            list(APPEND consumer_args "-D${var}=${${var}}")
+          endif()
+        endforeach()
+
+        set(extra_args "$ENV{CONSUMER_ARGS}")
+        string(REPLACE ";" "\\;" extra_args "${extra_args}")
+        string(REPLACE "\n" ";" extra_args "${extra_args}")
+
+        execute_process(
+          COMMAND
+            cmake
+              -S "$ENV{CONSUMER_DIR}"
+              -B consumer
+              -G "${CMAKE_GENERATOR}"
+              -DCMAKE_BUILD_TYPE=${config}
+              "-DCMAKE_PREFIX_PATH=${prefix}"
+              -DCMAKE_FIND_PACKAGE_NO_PACKAGE_REGISTRY=ON
+              ${consumer_args}
+              ${extra_args}
+          RESULT_VARIABLE result
+        )
+
+        if (NOT result EQUAL 0)
+          message(FATAL_ERROR "Configuring the consumer failed: ${result}")
+        endif()
+
+        execute_process(
+          COMMAND cmake --build consumer --config ${config}
+          RESULT_VARIABLE result
+        )
+
+        if (NOT result EQUAL 0)
+          message(FATAL_ERROR "Building the consumer failed: ${result}")
+        endif()
+
+        if ("$ENV{CONSUMER_EXE}" STREQUAL "")
+          return()
+        endif()
+
+        find_program(
+          consumer_exe
+          NAMES "$ENV{CONSUMER_EXE}"
+          PATHS consumer "consumer/${config}"
+          NO_DEFAULT_PATH
+          REQUIRED
+        )
+
+        execute_process(
+          COMMAND "${consumer_exe}"
+          RESULT_VARIABLE result
+        )
+
+        if (NOT result EQUAL 0)
+          message(FATAL_ERROR "The consumer failed: ${result}")
+        endif()
+
+    - name: Upload Package
+      if: env.PACK == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: package-${{ matrix.config.id }}
+        path: package/*
+        if-no-files-found: error
+
+...

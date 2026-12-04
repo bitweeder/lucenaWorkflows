@@ -1,0 +1,69 @@
+# Lucena Workflows
+# “actions/select-toolchain/action.yml”
+# Copyright © 2024-2026 Lucena
+# All Rights Reserved
+#
+# This file is distributed under the University of Illinois Open Source
+# License. See LICENSE.md for details.
+#
+# Picks the newest released toolchain on the runner image and exports `CC`
+# and `CXX`: the newest non-beta Xcode on macOS, the newest versioned GCC on
+# Linux, and `cl` on Windows, where `cmake-matrix.yml`'s Configure step sets
+# up the newest released Visual Studio's environment (and finds clang-cl's
+# full path, since that environment doesn't put it on `PATH`). Tool versions
+# therefore float with the images; the step logs what it chose.
+
+name: Select Toolchain
+description: Use the newest released compiler on the runner image
+
+inputs:
+  windows-compiler:
+    description: "On Windows, `cl` or `clang-cl`; only logged here"
+    required: false
+    default: cl
+
+runs:
+  using: composite
+  steps:
+  - name: Select Toolchain
+    shell: bash
+    env:
+      WINDOWS_COMPILER: ${{ inputs.windows-compiler }}
+    run: |
+      set -euo pipefail
+      case "${RUNNER_OS}" in
+        macOS)
+          # Only full version names: this skips betas, release candidates and
+          # alias links such as `Xcode_26.app`.
+          xcode_app="$(ls -d /Applications/Xcode_*.app | grep -E '/Xcode_[0-9]+\.[0-9]+(\.[0-9]+)?\.app$' | sort -V | tail -1)"
+          [ -n "${xcode_app}" ] || { echo "No released Xcode found"; exit 1; }
+          sudo xcode-select -s "${xcode_app}/Contents/Developer"
+          xcodebuild -version
+          cc=clang
+          cxx=clang++
+          ;;
+        Linux)
+          gcc_version="$(ls /usr/bin/g++-[0-9]* | sed 's|.*/g++-||' | grep -E '^[0-9]+$' | sort -n | tail -1)"
+          [ -n "${gcc_version}" ] && [ -x "/usr/bin/gcc-${gcc_version}" ] \
+          || { echo "No versioned GCC found"; exit 1; }
+          cc="gcc-${gcc_version}"
+          cxx="g++-${gcc_version}"
+          ;;
+        Windows)
+          cc=cl
+          cxx=cl
+          echo "Compiler: ${WINDOWS_COMPILER}"
+          ;;
+        *)
+          echo "Unexpected runner OS: ${RUNNER_OS}"
+          exit 1
+          ;;
+      esac
+
+      echo "CC=${cc}" >> "${GITHUB_ENV}"
+      echo "CXX=${cxx}" >> "${GITHUB_ENV}"
+
+      if [ "${RUNNER_OS}" != "Windows" ]; then
+        "${cxx}" --version
+      fi
+      cmake --version

@@ -1,0 +1,149 @@
+---
+# Lucena Workflows
+# “doxygen-pages.yml”
+# Copyright © 2026 Lucena
+# All Rights Reserved
+#
+# This file is distributed under the University of Illinois Open Source
+# License. See LICENSE.md for details.
+#
+# Reusable workflow: builds a CMake project's Doxygen docs with the newest GCC
+# on the image and a pinned Doxygen release (checked against its SHA-256),
+# then publishes them with GitHub's own Pages actions. The repository's Pages
+# source (Settings → Pages → Build and deployment) must be "GitHub Actions";
+# `tools/settings/apply-settings.sh --pages` sets it. The caller chooses when
+# to run, typically pushes to the main branch that touch what the docs are
+# built from (an `on.push.paths` filter), plus `workflow_dispatch`:
+#
+#   concurrency:
+#     group: pages
+#     cancel-in-progress: false
+#   jobs:
+#     docs:
+#       uses: bitweeder/lucenaWorkflows/.github/workflows/doxygen-pages.yml@v1
+#       permissions:
+#         contents: read
+#         pages: write
+#         id-token: write
+#       with:
+#         configure-args: -DFOO_BUILD_DOCS=ON
+#         html-dir: build/docs/doxygen/html
+
+name: Doxygen Pages
+
+on:
+  workflow_call:
+    inputs:
+      configure-args:
+        description: "Configure arguments that turn the docs on, one per line"
+        type: string
+        default: ""
+      build-target:
+        description: "The target that builds the docs; empty builds everything"
+        type: string
+        default: ""
+      html-dir:
+        description: "The directory to publish"
+        type: string
+        required: true
+      index-redirect:
+        description: "A file copied into the published directory as `index.html`, unless one exists"
+        type: string
+        default: ""
+      doxygen-version:
+        description: "The Doxygen release to install"
+        type: string
+        default: "1.17.0"
+      doxygen-sha256:
+        description: "The SHA-256 of that release's Linux binary archive"
+        type: string
+        default: "75419ef4f446fc1c24ef12514b574e66e898ee6f527c6ae2ad84f91a905823c2"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    name: Build Docs
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        fetch-depth: 0
+        submodules: "true"
+
+    - name: Install Graphviz
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y graphviz
+
+    # SEEME (bitweeder) Doxygen doesn’t publish checksums, so the archive is
+    # checked against a SHA-256 taken from the release asset when the version
+    # was adopted (trust on first use). Update both together.
+    - name: Install Doxygen
+      shell: bash
+      env:
+        DOXYGEN_VERSION: ${{ inputs.doxygen-version }}
+        DOXYGEN_SHA256: ${{ inputs.doxygen-sha256 }}
+      run: |
+        set -euo pipefail
+        dir_version="$(tr '.' '_' <<<"${DOXYGEN_VERSION}")"
+        archive="doxygen-${DOXYGEN_VERSION}.linux.bin.tar.gz"
+        temp_dir="$(mktemp -d)"
+        trap 'rm -rf "${temp_dir}"' EXIT
+        cd "${temp_dir}"
+        curl -fsSLO "https://github.com/doxygen/doxygen/releases/download/Release_${dir_version}/${archive}"
+        echo "${DOXYGEN_SHA256}  ${archive}" | sha256sum -c -
+        tar xf "${archive}"
+        sudo install -m 0755 "doxygen-${DOXYGEN_VERSION}/bin/doxygen" /usr/local/bin/doxygen
+        doxygen --version
+
+    - uses: bitweeder/lucenaWorkflows/actions/select-toolchain@v1
+
+    # A full configure, since some inputs to the docs may be generated.
+    - name: Build Docs
+      shell: bash
+      env:
+        CONFIGURE_ARGS: ${{ inputs.configure-args }}
+        BUILD_TARGET: ${{ inputs.build-target }}
+        HTML_DIR: ${{ inputs.html-dir }}
+        INDEX_REDIRECT: ${{ inputs.index-redirect }}
+      run: |
+        set -euo pipefail
+        mapfile -t args < <(grep -v '^[[:space:]]*$' <<<"${CONFIGURE_ARGS}" || true)
+        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "${args[@]}"
+        if [ -n "${BUILD_TARGET}" ]; then
+          cmake --build build --target "${BUILD_TARGET}"
+        else
+          cmake --build build
+        fi
+        if [ -n "${INDEX_REDIRECT}" ] && [ ! -e "${HTML_DIR}/index.html" ]; then
+          cp "${INDEX_REDIRECT}" "${HTML_DIR}/index.html"
+        fi
+
+    - name: Upload Pages Artifact
+      uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+      with:
+        path: ${{ inputs.html-dir }}
+
+  deploy:
+    name: Deploy Docs
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+    - name: Deploy to GitHub Pages
+      id: deployment
+      uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+
+...

@@ -1,0 +1,50 @@
+# Lucena Workflows
+# “actions/ci-result/action.yml”
+# Copyright © 2026 Lucena
+# All Rights Reserved
+#
+# This file is distributed under the University of Illinois Open Source
+# License. See LICENSE.md for details.
+#
+# The body of a workflow's `CI Result` job, the one check branch protection
+# should require. A gate job can't be a reusable workflow (it has to `need`
+# the caller's own jobs), so callers write the job and run this in it:
+#
+#   result:
+#     name: CI Result
+#     if: always()
+#     needs: [changes, build]
+#     runs-on: ubuntu-latest
+#     steps:
+#     - uses: bitweeder/lucenaWorkflows/actions/ci-result@v1
+#       with:
+#         needs: ${{ toJSON(needs) }}
+#
+# It fails if any needed job failed or was cancelled, or if the `changes` job
+# (when there is one) didn't succeed, and passes when every other job
+# succeeded or was skipped, e.g. as docs-only. Required matrix checks
+# (`build / <entry>`) don't work in their place: a skipped matrix never
+# reports them, and GitHub waits for them forever.
+
+name: CI Result
+description: Pass when every needed job succeeded or was skipped
+
+inputs:
+  needs:
+    description: "`toJSON(needs)` from the calling job"
+    required: true
+
+runs:
+  using: composite
+  steps:
+  - name: Check Jobs
+    shell: bash
+    env:
+      NEEDS: ${{ inputs.needs }}
+    run: |
+      set -euo pipefail
+      jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"${NEEDS}"
+      jq -r 'if .changes then "deferred to the version bump: \(.changes.outputs.deferred // "false")" else empty end' <<<"${NEEDS}"
+      jq -e '((.changes == null) or (.changes.result == "success"))
+        and ([.[].result] | all(. == "success" or . == "skipped"))' \
+        <<<"${NEEDS}" > /dev/null

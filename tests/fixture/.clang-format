@@ -1,0 +1,7 @@
+---
+# A minimal style, only so the fixture can exercise the format targets.
+BasedOnStyle: LLVM
+UseTab: ForIndentation
+IndentWidth: 4
+TabWidth: 4
+...

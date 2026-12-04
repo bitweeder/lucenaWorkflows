@@ -1,0 +1,68 @@
+---
+# Lucena Workflows
+# “draft-release.yml”
+# Copyright © 2026 Lucena
+# All Rights Reserved
+#
+# This file is distributed under the University of Illinois Open Source
+# License. See LICENSE.md for details.
+#
+# Reusable workflow: on a `v*` tag, creates a draft release holding every
+# `package-*` artifact of the run (`cmake-matrix.yml`'s `package` input). The
+# maintainer reviews and publishes it by hand; GitHub adds the source bundles
+# itself.
+#
+#   release:
+#     if: startsWith(github.ref, 'refs/tags/v')
+#     needs: build
+#     uses: bitweeder/lucenaWorkflows/.github/workflows/draft-release.yml@v1
+#     permissions:
+#       contents: write
+
+name: Draft Release
+
+on:
+  workflow_call:
+    inputs:
+      require-packages:
+        description: "Fail when the run uploaded no `package-*` artifacts; `false` for projects that ship no packages"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Draft Release
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Download Packages
+      if: inputs.require-packages
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        pattern: package-*
+        merge-multiple: true
+        path: ./package
+
+    - name: Create Draft Release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        REQUIRE_PACKAGES: ${{ inputs.require-packages }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        shopt -s nullglob
+        files=(./package/*)
+        if [ "${#files[@]}" -eq 0 ] && [ "${REQUIRE_PACKAGES}" = "true" ]; then
+          echo "::error::No package artifacts in this run"; exit 1
+        fi
+        gh release create "${GITHUB_REF_NAME}" \
+          --draft \
+          --verify-tag \
+          --title "${GITHUB_REF_NAME}" \
+          "${files[@]+"${files[@]}"}"
+
+...

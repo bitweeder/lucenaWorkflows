@@ -1,0 +1,94 @@
+---
+# Lucena Workflows
+# “self-test.yml”
+# Copyright © 2026 Lucena
+# All Rights Reserved
+#
+# This file is distributed under the University of Illinois Open Source
+# License. See LICENSE.md for details.
+#
+# This repository's own CI: lints the workflows and scripts, runs
+# `tests/run-tests.sh` (the CMake scripts, the actions' scripts and the
+# fixture), and runs `cmake-matrix.yml` on `tests/fixture` as a compiled
+# library on every default entry, packing and checking each package.
+# `Self Test Result` is the check to require.
+#
+# The reusable workflows call this repository's actions at `@v1`, not at the
+# commit being tested, since a reusable workflow can't name its own ref; the
+# matrix job therefore tests the actions as `v1` has them. Move `v1` only
+# after a release whose actions pass here (`tools/release.sh`).
+
+name: Self Test
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: self-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+    - name: actionlint
+      shell: bash
+      run: |
+        set -euo pipefail
+        go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+        "$(go env GOPATH)/bin/actionlint" -color
+
+    - name: shellcheck
+      shell: bash
+      run: |
+        set -euo pipefail
+        shellcheck --version
+        git ls-files -z '*.sh' | xargs -0 shellcheck
+
+  scripts:
+    name: Scripts and Fixture
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+    - name: Run Tests
+      shell: bash
+      run: bash tests/run-tests.sh --fixture
+
+  matrix:
+    name: Matrix
+    uses: ./.github/workflows/cmake-matrix.yml
+    with:
+      source-dir: tests/fixture
+      configure-args: |
+        -DLWF_KIND=LIBRARY
+      package: all
+      consumer-dir: tests/fixture/consumer
+      consumer-executable: lwFixtureConsumer
+
+  result:
+    name: Self Test Result
+    if: always()
+    needs: [lint, scripts, matrix]
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+    - uses: ./actions/ci-result
+      with:
+        needs: ${{ toJSON(needs) }}
+
+...
