@@ -88,10 +88,10 @@ jobs:
       shell: bash
       run: |
         has() { jq -e --arg l "$1" 'index($l) != null' <<<"${LABELS}" > /dev/null; }
-        if has "version:none"; then level=none
-        elif has "version:major"; then level=major
-        elif has "version:minor"; then level=minor
-        else level=patch
+        if has "version:none"; then level="none"
+        elif has "version:major"; then level="major"
+        elif has "version:minor"; then level="minor"
+        else level="patch"
         fi
         echo "Bump: ${level}"
         echo "level=${level}" >> "${GITHUB_OUTPUT}"

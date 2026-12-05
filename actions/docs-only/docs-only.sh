@@ -49,13 +49,13 @@ default_patterns=(
 )
 
 if ! git cat-file -e "${head}^{commit}" 2> /dev/null; then
-	echo "Unknown head commit “${head}”" >&2
+	echo "Unknown head commit '${head}'" >&2
 	exit 1
 fi
 
 if [ -z "${base}" ] || [[ "${base}" =~ ^0+$ ]] \
 	|| ! git cat-file -e "${base}^{commit}" 2> /dev/null; then
-	echo "No usable base (“${base}”); running the tests" >&2
+	echo "No usable base ('${base}'); running the tests" >&2
 	echo "code=true"
 	exit 0
 fi

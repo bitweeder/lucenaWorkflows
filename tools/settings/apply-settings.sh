@@ -165,10 +165,10 @@ apply_ruleset() {
 		--jq ".[] | select(.name == \"${name}\") | .id" | head -1)"
 
 	if [ -n "${id}" ]; then
-		echo "Updating ruleset “${name}” (${id})"
+		echo "Updating ruleset '${name}' (${id})"
 		run_api_body "${body}" -X PUT "repos/${repo}/rulesets/${id}"
 	else
-		echo "Creating ruleset “${name}”"
+		echo "Creating ruleset '${name}'"
 		run_api_body "${body}" -X POST "repos/${repo}/rulesets"
 	fi
 }

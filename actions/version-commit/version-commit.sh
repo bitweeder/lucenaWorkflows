@@ -44,7 +44,7 @@ if [ -n "${BUMP}" ] && [ -n "${VERSION}" ]; then
 fi
 
 if [ -n "${VERSION}" ] && ! [[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
-	echo "::error::The version must be X.Y.Z or X.Y.Z.T, not “${VERSION}”"
+	echo "::error::The version must be X.Y.Z or X.Y.Z.T, not '${VERSION}'"
 	exit 1
 fi
 
@@ -61,7 +61,7 @@ for attempt in $(seq 1 "${ATTEMPTS}"); do
 	git reset --hard "origin/${BRANCH}"
 
 	out="$(cmake "-DLUCENA_VERSION_FILE=${VERSION_FILE}" "${mode[@]}" -P "${SET_VERSION}")"
-	sed 's/^/  /' <<<"${out}"
+	printf '  %s\n' "${out//$'\n'/$'\n'  }"
 	version="$(sed -n 's/^version=//p' <<<"${out}")"
 	[ -n "${version}" ] || { echo "::error::LucenaSetVersion.cmake printed no version"; exit 1; }
 	tag="v${version}"

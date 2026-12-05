@@ -44,10 +44,10 @@ expect() {
 
 	if [ "${rc}" -ne "${status}" ]; then
 		fail "${what}: exit ${rc}, expected ${status}"
-		sed 's/^/    /' <<<"${out}"
+		printf '    %s\n' "${out//$'\n'/$'\n'    }"
 	elif [ -n "${pattern}" ] && ! grep -Eq -- "${pattern}" <<<"${out}"; then
 		fail "${what}: output doesn’t match /${pattern}/"
-		sed 's/^/    /' <<<"${out}"
+		printf '    %s\n' "${out//$'\n'/$'\n'    }"
 	else
 		pass "${what}"
 	fi

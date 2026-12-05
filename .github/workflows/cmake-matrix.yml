@@ -108,7 +108,7 @@ jobs:
     - name: Choose Entries
       id: entries
       env:
-        ENTRIES: ${{ inputs.entries }}
+        REQUESTED: ${{ inputs.entries }}
       shell: bash
       run: |
         set -euo pipefail
@@ -127,11 +127,11 @@ jobs:
            "environment_script": "VC/Auxiliary/Build/vcvars64.bat"}
         ]'
 
-        trimmed="$(tr -d '[:space:]' <<<"${ENTRIES}")"
+        trimmed="$(tr -d '[:space:]' <<<"${REQUESTED}")"
         if [ -z "${trimmed}" ]; then
           entries="${defaults}"
         elif [ "${trimmed:0:1}" = "[" ]; then
-          entries="${ENTRIES}"
+          entries="${REQUESTED}"
         else
           entries="$(jq --arg want "${trimmed}" '
             ($want | split(",")) as $w
@@ -140,7 +140,7 @@ jobs:
           wanted="$(tr ',' '\n' <<<"${trimmed}" | grep -c .)"
           found="$(jq length <<<"${entries}")"
           [ "${wanted}" = "${found}" ] \
-          || { echo "::error::Unknown entry in “${ENTRIES}”"; exit 1; }
+          || { echo "::error::Unknown entry in '${REQUESTED}'"; exit 1; }
         fi
 
         entries="$(jq -c '[.[] | {build_type: "Release"} + . ]' <<<"${entries}")"
