@@ -37,7 +37,9 @@
 # than the Visual Studio generator, where every configure-time compile is a
 # separate MSBuild project build that costs seconds. Configure saves the
 # environment (`environment_script_output.txt`), and every later step that
-# compiles or runs `ctest` replays it. Tool versions aren't pinned: each
+# compiles or runs `ctest` replays it. The replay resets every variable the
+# dump holds, the steps' own inputs included, and cuts a multi-line value to
+# its first line; so each step reads its inputs into CMake variables first. Tool versions aren't pinned: each
 # runner is the newest LTS (or equivalent) image, and the newest released
 # toolchain on it is chosen (see `actions/select-toolchain`).
 #
@@ -177,6 +179,13 @@ jobs:
         CONFIGURE_ARGS: ${{ inputs.configure-args }}
         SOURCE_DIR: ${{ inputs.source-dir }}
       run: |
+        # Read the inputs before replaying the Visual Studio environment: the
+        # replay resets every variable that `set` printed, and `set` prints a
+        # multi-line value as several lines, so only its first would be left.
+        set(configure_args "$ENV{CONFIGURE_ARGS}")
+        set(source_dir "$ENV{SOURCE_DIR}")
+        set(pack "$ENV{PACK}")
+
         # Set up the Visual Studio environment, since we’re not coming in
         # through the Developer Command Prompt, and save it for later steps.
         if ("${{ runner.os }}" STREQUAL "Windows"
@@ -219,7 +228,7 @@ jobs:
           file(STRINGS environment_script_output.txt output_lines)
 
           foreach(line IN LISTS output_lines)
-            if (line MATCHES "^([a-zA-Z0-9_-]+)=(.*)$")
+            if (line MATCHES "^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
               set(ENV{${CMAKE_MATCH_1}} "${CMAKE_MATCH_2}")
             endif()
           endforeach()
@@ -255,18 +264,18 @@ jobs:
         endif()
 
         # One argument per line; a `;` inside a line (a CMake list) is kept.
-        set(extra_args "$ENV{CONFIGURE_ARGS}")
+        set(extra_args "${configure_args}")
         string(REPLACE ";" "\\;" extra_args "${extra_args}")
         string(REPLACE "\n" ";" extra_args "${extra_args}")
 
-        if ("$ENV{PACK}" STREQUAL "true")
+        if ("${pack}" STREQUAL "true")
           list(APPEND extra_args "-DLUCENA_PACKAGE_SUFFIX=${{ matrix.config.id }}")
         endif()
 
         execute_process(
           COMMAND
             cmake
-              -S "$ENV{SOURCE_DIR}"
+              -S "${source_dir}"
               -B build
               ${generator_args}
               -DCMAKE_BUILD_TYPE=${{ matrix.config.build_type }}
@@ -318,7 +327,7 @@ jobs:
           file(STRINGS environment_script_output.txt output_lines)
 
           foreach(line IN LISTS output_lines)
-            if (line MATCHES "^([a-zA-Z0-9_-]+)=(.*)$")
+            if (line MATCHES "^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
               set(ENV{${CMAKE_MATCH_1}} "${CMAKE_MATCH_2}")
             endif()
           endforeach()
@@ -345,7 +354,7 @@ jobs:
           file(STRINGS environment_script_output.txt output_lines)
 
           foreach(line IN LISTS output_lines)
-            if (line MATCHES "^([a-zA-Z0-9_-]+)=(.*)$")
+            if (line MATCHES "^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
               set(ENV{${CMAKE_MATCH_1}} "${CMAKE_MATCH_2}")
             endif()
           endforeach()
@@ -381,7 +390,7 @@ jobs:
           file(STRINGS environment_script_output.txt output_lines)
 
           foreach(line IN LISTS output_lines)
-            if (line MATCHES "^([a-zA-Z0-9_-]+)=(.*)$")
+            if (line MATCHES "^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
               set(ENV{${CMAKE_MATCH_1}} "${CMAKE_MATCH_2}")
             endif()
           endforeach()
@@ -415,12 +424,17 @@ jobs:
       env:
         EXTRA_TARGETS: ${{ inputs.extra-targets }}
       run: |
+        # Read the inputs before replaying the Visual Studio environment: the
+        # replay resets every variable that `set` printed, and `set` prints a
+        # multi-line value as several lines, so only its first would be left.
+        set(extra_targets "$ENV{EXTRA_TARGETS}")
+
         if ("${{ runner.os }}" STREQUAL "Windows"
             AND NOT "x${{ matrix.config.environment_script }}" STREQUAL "x")
           file(STRINGS environment_script_output.txt output_lines)
 
           foreach(line IN LISTS output_lines)
-            if (line MATCHES "^([a-zA-Z0-9_-]+)=(.*)$")
+            if (line MATCHES "^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
               set(ENV{${CMAKE_MATCH_1}} "${CMAKE_MATCH_2}")
             endif()
           endforeach()
@@ -436,7 +450,7 @@ jobs:
           set(keep_going -- -k 0)
         endif()
 
-        string(REPLACE "\n" ";" targets "$ENV{EXTRA_TARGETS}")
+        string(REPLACE "\n" ";" targets "${extra_targets}")
         set(failed)
 
         foreach(target IN LISTS targets)
@@ -475,12 +489,19 @@ jobs:
         CONSUMER_EXE: ${{ inputs.consumer-executable }}
         CONSUMER_ARGS: ${{ inputs.consumer-args }}
       run: |
+        # Read the inputs before replaying the Visual Studio environment: the
+        # replay resets every variable that `set` printed, and `set` prints a
+        # multi-line value as several lines, so only its first would be left.
+        set(consumer_dir "$ENV{CONSUMER_DIR}")
+        set(consumer_exe "$ENV{CONSUMER_EXE}")
+        set(consumer_extra "$ENV{CONSUMER_ARGS}")
+
         if ("${{ runner.os }}" STREQUAL "Windows"
             AND NOT "x${{ matrix.config.environment_script }}" STREQUAL "x")
           file(STRINGS environment_script_output.txt output_lines)
 
           foreach(line IN LISTS output_lines)
-            if (line MATCHES "^([a-zA-Z0-9_-]+)=(.*)$")
+            if (line MATCHES "^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
               set(ENV{${CMAKE_MATCH_1}} "${CMAKE_MATCH_2}")
             endif()
           endforeach()
@@ -509,7 +530,7 @@ jobs:
         file(GLOB packages "build/${CPACK_PACKAGE_FILE_NAME}.*")
         file(COPY ${packages} DESTINATION package)
 
-        if ("$ENV{CONSUMER_DIR}" STREQUAL "")
+        if ("${consumer_dir}" STREQUAL "")
           return()
         endif()
 
@@ -528,14 +549,14 @@ jobs:
           endif()
         endforeach()
 
-        set(extra_args "$ENV{CONSUMER_ARGS}")
+        set(extra_args "${consumer_extra}")
         string(REPLACE ";" "\\;" extra_args "${extra_args}")
         string(REPLACE "\n" ";" extra_args "${extra_args}")
 
         execute_process(
           COMMAND
             cmake
-              -S "$ENV{CONSUMER_DIR}"
+              -S "${consumer_dir}"
               -B consumer
               -G "${CMAKE_GENERATOR}"
               -DCMAKE_BUILD_TYPE=${config}
@@ -559,13 +580,13 @@ jobs:
           message(FATAL_ERROR "Building the consumer failed: ${result}")
         endif()
 
-        if ("$ENV{CONSUMER_EXE}" STREQUAL "")
+        if ("${consumer_exe}" STREQUAL "")
           return()
         endif()
 
         find_program(
           consumer_exe
-          NAMES "$ENV{CONSUMER_EXE}"
+          NAMES "${consumer_exe}"
           PATHS consumer "consumer/${config}"
           NO_DEFAULT_PATH
           REQUIRED

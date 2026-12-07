@@ -197,6 +197,10 @@ if [ "${1:-}" = "--fixture" ]; then
 		gtest_args=("-DFETCHCONTENT_SOURCE_DIR_GOOGLETEST=${FETCHCONTENT_SOURCE_DIR_GOOGLETEST}")
 	fi
 
+	# What configuring may not change: compared before and after, so local
+	# edits to the fixture don't count.
+	tree_before="$(git -C "${root}" diff HEAD -- tests/fixture; git -C "${root}" status --porcelain --untracked-files=no -- tests/fixture)"
+
 	for kind in HEADER_ONLY LIBRARY; do
 		build="${work}/fixture-${kind}"
 		expect "fixture ${kind}: configure" 0 '' cmake -S "${root}/tests/fixture" -B "${build}" \
@@ -207,7 +211,8 @@ if [ "${1:-}" = "--fixture" ]; then
 		expect "fixture ${kind}: pack" 0 'generated' bash -c "cd '${build}' && cpack -C Release"
 	done
 
-	expect "fixture: tree unchanged" 0 '^$' git -C "${root}" status --porcelain --untracked-files=no -- tests/fixture
+	tree_after="$(git -C "${root}" diff HEAD -- tests/fixture; git -C "${root}" status --porcelain --untracked-files=no -- tests/fixture)"
+	expect "fixture: configuring left the tree alone" 0 '' test "${tree_before}" = "${tree_after}"
 fi
 
 echo

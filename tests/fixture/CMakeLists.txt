@@ -43,6 +43,18 @@ include (CTest)
 
 set (LWF_KIND "HEADER_ONLY" CACHE STRING "HEADER_ONLY or LIBRARY")
 
+#	`self-test.yml` passes its configure arguments on several lines, this flag
+#	first, to check that every line arrives, lists intact, on every platform.
+#	On Windows, the Visual Studio environment replay once cut such an input to
+#	its first line.
+if (LWF_CHECK_ARGS)
+	list (LENGTH LWF_EXPECT_LIST LWF_count)
+
+	if (NOT LWF_KIND STREQUAL "LIBRARY" OR NOT LWF_count EQUAL 3)
+		message (FATAL_ERROR "Configure arguments went missing: LWF_KIND=“${LWF_KIND}”, LWF_EXPECT_LIST=“${LWF_EXPECT_LIST}”")
+	endif()
+endif()
+
 if (LWF_KIND STREQUAL "HEADER_ONLY")
 	add_library (lwFixture INTERFACE)
 	set (LWF_SCOPE INTERFACE)

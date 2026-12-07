@@ -72,11 +72,21 @@ jobs:
     uses: ./.github/workflows/cmake-matrix.yml
     with:
       source-dir: tests/fixture
+      # Several lines each, a flag first and a list last, so the fixture fails
+      # if any line goes missing on any platform.
       configure-args: |
+        -DLWF_CHECK_ARGS=ON
         -DLWF_KIND=LIBRARY
+        -DLWF_EXPECT_LIST=a;b;c
+      extra-targets: |
+        lwFixture
+        lwFixtureTest
       package: all
       consumer-dir: tests/fixture/consumer
       consumer-executable: lwFixtureConsumer
+      consumer-args: |
+        -DLWF_CHECK_ARGS=ON
+        -DLWF_EXPECT_LIST=x;y
 
   result:
     name: Self Test Result
