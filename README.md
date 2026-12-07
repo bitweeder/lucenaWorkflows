@@ -14,7 +14,7 @@ These GitHub modules are Claude-generated. The package is still being evaluated,
 |---|---|---|
 | `cmake-matrix.yml` | Configures, builds and tests a CMake project on macOS (Xcode), Ubuntu (GCC), Windows (MSVC) and Windows (clang-cl), each with the newest released toolchain on the newest runner image. Optionally builds extra targets, checks that configuring leaves tracked files alone, checks a release tag against the project's version, and packs and checks packages. | `contents: read` |
 | `changes.yml` | Decides whether a push changes anything but documentation (`.github/docs-only.txt`), and defers a merge that `bump-version.yml` will bump to the bump commit. Outputs `code` and `deferred`. | `contents: read`, `pull-requests: read` |
-| `bump-version.yml` | On a merged pull request, bumps the patch version (or major, minor, or none by label `version:major`, `version:minor`, `version:none`), regenerates the files that carry it, and pushes, as a GitHub App. Docs-only merges aren't bumped. | nothing (`permissions: {}`) |
+| `bump-version.yml` | On a push to the main branch that merged a pull request (or by hand), bumps the patch version (or major, minor, or none by label `version:major`, `version:minor`, `version:none`), regenerates the files that carry it, and pushes, as a GitHub App. Docs-only merges aren't bumped. | `contents: read`, `pull-requests: read` |
 | `tag-release.yml` | Run by hand: sets the version (or keeps it), commits, and tags `v<version>`, as a GitHub App, which starts the caller's tag CI. | nothing |
 | `draft-release.yml` | On a tag, creates a draft release holding the run's `package-*` artifacts. | `contents: write` |
 | `doxygen-pages.yml` | Builds Doxygen docs with a pinned Doxygen and publishes them to GitHub Pages. | `contents: read`, `pages: write`, `id-token: write` |
@@ -25,6 +25,7 @@ Each file's header documents its inputs and shows a caller. A workflow can't hol
 
 - `ci-result`: the body of the `CI Result` job, the one check to require. It passes when every needed job succeeded or was skipped as docs-only, and fails otherwise. The job itself has to be in the caller, since it must `need` the caller's jobs.
 - `docs-only`: classifies a range of commits (used by `changes.yml` and `bump-version.yml`).
+- `merged-pr`: finds the pull request a push to the main branch merged, through the API (used by `changes.yml` and `bump-version.yml`, so they agree).
 - `version-commit`: bumps or sets the version, commits, optionally tags, and pushes, as the App's bot (used by `bump-version.yml` and `tag-release.yml`).
 - `select-toolchain`: picks the newest released compiler on the runner (used by `cmake-matrix.yml` and `doxygen-pages.yml`).
 

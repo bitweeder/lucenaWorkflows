@@ -119,17 +119,24 @@ jobs:
         base: ${{ steps.base.outputs.base }}
         patterns-file: ${{ inputs.patterns-file }}
 
+    # The pull request this push merged, if any, the same way
+    # `bump-version.yml` finds it. Only needed for a code change on the main
+    # branch; anything it can't find just means running the tests.
+    - name: Find Merge
+      id: merge
+      if: >-
+        steps.base.outputs.classify == 'true' && steps.docs.outputs.code == 'true'
+        && inputs.defer && github.ref == format('refs/heads/{0}', inputs.main-branch)
+      uses: bitweeder/lucenaWorkflows/actions/merged-pr@v1
+
     - name: Check for a Version Bump
       id: result
       env:
         CLASSIFIED: ${{ steps.base.outputs.classify }}
         CODE: ${{ steps.docs.outputs.code }}
-        DEFER: ${{ inputs.defer }}
-        REF: ${{ github.ref }}
-        MAIN: ${{ inputs.main-branch }}
-        SHA: ${{ github.sha }}
-        GH_TOKEN: ${{ github.token }}
-        GH_REPO: ${{ github.repository }}
+        FOUND: ${{ steps.merge.outputs.found }}
+        NUMBER: ${{ steps.merge.outputs.number }}
+        LABELS: ${{ steps.merge.outputs.labels }}
       shell: bash
       run: |
         set -euo pipefail
@@ -141,31 +148,15 @@ jobs:
 
         if [ "${CLASSIFIED}" != "true" ]; then
           result true false
-          exit 0
-        fi
-
-        if [ "${CODE}" != "true" ] || [ "${DEFER}" != "true" ] \
-          || [ "${REF}" != "refs/heads/${MAIN}" ]; then
+        elif [ "${FOUND}" != "true" ]; then
+          # Docs-only, not the main branch, deferral off, or not a merge.
           result "${CODE}" false
-          exit 0
-        fi
-
-        # The pull request this push merged, if any, and whether it will be
-        # bumped. Any failure here just means running the tests.
-        pr="$(gh api "repos/${GH_REPO}/commits/${SHA}/pulls" --jq \
-          "[.[] | select(.merge_commit_sha == \"${SHA}\")][0]
-            | select(. != null)
-            | \"\(.number) \([.labels[].name] | index(\"version:none\") != null)\"" \
-          2> /dev/null || true)"
-
-        if [ -n "${pr}" ] && [ "${pr#* }" = "false" ]; then
-          echo "::notice::Tests deferred to the version bump commit for #${pr%% *}"
-          result false true
-        else
-          if [ -n "${pr}" ]; then
-            echo "#${pr%% *} is labeled version:none; running the tests"
-          fi
+        elif jq -e 'index("version:none") != null' <<<"${LABELS}" > /dev/null; then
+          echo "#${NUMBER} is labeled version:none; running the tests"
           result true false
+        else
+          echo "::notice::Tests deferred to the version bump commit for #${NUMBER}"
+          result false true
         fi
 
 ...

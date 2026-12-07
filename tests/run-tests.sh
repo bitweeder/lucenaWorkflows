@@ -18,6 +18,8 @@
 #     the cases that always run the tests
 #   - actions/version-commit/version-commit.sh: bumps, set versions, tags,
 #     dry runs and refusals, against a local bare remote
+#   - actions/merged-pr/merged-pr.sh, against a stub `gh`
+#   - bump-version.yml's Choose Bump step for each event (`run-step.py`)
 # With `--fixture`, it also configures, builds, tests and packs
 # `tests/fixture` as a header-only and as a compiled library, and runs
 # `cmake-matrix.yml`'s own steps on it (`run-matrix-steps.py`; GoogleTest is
@@ -188,6 +190,82 @@ expect "bad version refused" 1 'X\.Y\.Z' version_commit VERSION=3 MESSAGE="x"
 echo stray > stray.txt
 expect "untracked files refused" 1 'Unexpected changes' version_commit BUMP=patch MESSAGE=x
 rm stray.txt
+
+#	merged-pr.sh, against a stub `gh` that answers with STUB_PULLS (or fails
+#	with STUB_FAIL) and logs each call
+
+stub="${work}/stub"
+mkdir -p "${stub}"
+cat > "${stub}/gh" <<'STUB'
+#!/usr/bin/env bash
+echo "gh ${1:-} ${2:-}" >> "${STUB_LOG}"
+[ -z "${STUB_FAIL:-}" ] || exit 1
+while [ $# -gt 0 ] && [ "$1" != "--jq" ]; do shift; done
+jq -c "$2" <<<"${STUB_PULLS}"
+STUB
+chmod +x "${stub}/gh"
+
+merge_sha="1111111111111111111111111111111111111111"
+other_sha="2222222222222222222222222222222222222222"
+pulls='[{"number": 7, "merge_commit_sha": "'"${merge_sha}"'", "base": {"sha": "'"${other_sha}"'"},
+	"labels": [{"name": "version:minor"}, {"name": "docs"}]}]'
+
+merged_pr() {
+	rm -f "${work}/stub.log"
+	env PATH="${stub}:${PATH}" STUB_LOG="${work}/stub.log" GH_REPO=bitweeder/example \
+		ATTEMPTS=3 DELAY=0 "$@" bash "${root}/actions/merged-pr/merged-pr.sh"
+}
+
+calls() { [ -f "${work}/stub.log" ] && wc -l < "${work}/stub.log" || echo 0; }
+
+expect "merged-pr: match" 0 '^labels=\["version:minor","docs"\]$' merged_pr SHA="${merge_sha}" ACTOR=someone STUB_PULLS="${pulls}"
+expect "merged-pr: match gives number and base" 0 "^base=${other_sha}\$" merged_pr SHA="${merge_sha}" ACTOR=someone STUB_PULLS="${pulls}"
+expect "merged-pr: another merge commit" 0 '^found=false$' merged_pr SHA="${other_sha}" ACTOR=someone STUB_PULLS="${pulls}"
+expect "merged-pr: retried" 0 '^3$' calls
+expect "merged-pr: no pull requests" 0 '^found=false$' merged_pr SHA="${merge_sha}" ACTOR=someone STUB_PULLS='[]'
+expect "merged-pr: API failure" 0 '^found=false$' merged_pr SHA="${merge_sha}" ACTOR=someone STUB_FAIL=1 STUB_PULLS='[]'
+expect "merged-pr: bot push" 0 '^found=false$' merged_pr SHA="${merge_sha}" 'ACTOR=lucena-release[bot]' STUB_PULLS="${pulls}"
+expect "merged-pr: bot push asks nothing" 0 '^0$' calls
+expect "merged-pr: short SHA refused" 1 'full commit SHA' merged_pr SHA=1111 ACTOR=someone STUB_PULLS="${pulls}"
+
+#	bump-version.yml's Choose Bump step for each kind of event, and changes.yml's
+#	deferral
+
+if python3 -c 'import yaml' 2> /dev/null; then
+	# GitHub sets every variable in a step's `env:`, empty if need be.
+	choose() {
+		env -i PATH="${PATH}" HOME="${HOME}" EVENT= REQUESTED= PR_FOUND= PR_NUMBER= \
+			PR_LABELS= BEFORE= SHA= PRT_MERGED= PRT_NUMBER= PRT_LABELS= PRT_BASE= PRT_HEAD= "$@" \
+			python3 "${root}/tests/run-step.py" "${root}/.github/workflows/bump-version.yml" bump "Choose Bump"
+	}
+
+	expect "choose: merge push" 0 'output: suffix= \(#7\)' choose EVENT=push PR_FOUND=true PR_NUMBER=7 'PR_LABELS=[]' BEFORE=aaa SHA=bbb
+	expect "choose: merge push bumps patch" 0 'output: level=patch' choose EVENT=push PR_FOUND=true PR_NUMBER=7 'PR_LABELS=[]' BEFORE=aaa SHA=bbb
+	expect "choose: merge push classifies the push" 0 'output: base=aaa' choose EVENT=push PR_FOUND=true PR_NUMBER=7 'PR_LABELS=[]' BEFORE=aaa SHA=bbb
+	expect "choose: minor label" 0 'output: level=minor' choose EVENT=push PR_FOUND=true PR_NUMBER=7 'PR_LABELS=["version:minor"]' BEFORE=aaa SHA=bbb
+	expect "choose: major label" 0 'output: level=major' choose EVENT=push PR_FOUND=true PR_NUMBER=7 'PR_LABELS=["x","version:major"]' BEFORE=aaa SHA=bbb
+	expect "choose: none label" 0 'output: bump=false' choose EVENT=push PR_FOUND=true PR_NUMBER=7 'PR_LABELS=["version:none","version:major"]' BEFORE=aaa SHA=bbb
+	expect "choose: direct push" 0 'output: bump=false' choose EVENT=push PR_FOUND=false
+	expect "choose: push without lookup" 0 'output: bump=false' choose EVENT=push
+	expect "choose: pull_request_target merged" 0 'output: head=mmm' choose EVENT=pull_request_target PRT_MERGED=true PRT_NUMBER=9 'PRT_LABELS=["version:minor"]' PRT_BASE=bbb PRT_HEAD=mmm
+	expect "choose: pull_request_target closed" 0 'output: bump=false' choose EVENT=pull_request_target PRT_MERGED=false
+	expect "choose: manual" 0 'output: classify=false' choose EVENT=workflow_dispatch REQUESTED=minor
+	expect "choose: manual has no suffix" 0 'output: suffix=$' choose EVENT=workflow_dispatch REQUESTED=patch
+	expect "choose: manual needs a part" 1 'needs bump' choose EVENT=workflow_dispatch REQUESTED=
+
+	defer() {
+		env -i PATH="${PATH}" HOME="${HOME}" CLASSIFIED= CODE= FOUND= NUMBER= LABELS= "$@" \
+			python3 "${root}/tests/run-step.py" "${root}/.github/workflows/changes.yml" classify "Check for a Version Bump"
+	}
+
+	expect "defer: merge to be bumped" 0 'output: deferred=true' defer CLASSIFIED=true CODE=true FOUND=true NUMBER=7 'LABELS=["version:minor"]'
+	expect "defer: version:none runs the tests" 0 'output: code=true' defer CLASSIFIED=true CODE=true FOUND=true NUMBER=7 'LABELS=["version:none"]'
+	expect "defer: not a merge runs the tests" 0 'output: deferred=false' defer CLASSIFIED=true CODE=true FOUND=false
+	expect "defer: docs-only skips" 0 'output: code=false' defer CLASSIFIED=true CODE=false
+	expect "defer: tag or manual run runs the tests" 0 'output: code=true' defer CLASSIFIED=false
+else
+	echo "skipped: Choose Bump (needs Python with PyYAML)"
+fi
 
 #	The fixture
 

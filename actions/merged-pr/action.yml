@@ -1,0 +1,61 @@
+# Lucena Workflows
+# “actions/merged-pr/action.yml”
+# Copyright © 2026 Lucena
+# All Rights Reserved
+#
+# This file is distributed under the University of Illinois Open Source
+# License. See LICENSE.md for details.
+#
+# Finds the pull request that a commit on the main branch merged, through the
+# API, with `merged-pr.sh` beside this file. Used by `changes.yml` (whether a
+# merge's tests are deferred to its version bump) and `bump-version.yml`
+# (whether, and how, to bump), so both decide the same way. The job needs
+# `pull-requests: read`.
+
+name: Merged Pull Request
+description: Find the pull request a commit on the main branch merged
+
+inputs:
+  sha:
+    description: "The commit"
+    required: false
+    default: ${{ github.sha }}
+  attempts:
+    description: "How many times to ask, since the association can lag the push"
+    required: false
+    default: "4"
+  delay:
+    description: "Seconds between attempts"
+    required: false
+    default: "5"
+
+outputs:
+  found:
+    description: "`true` when a pull request merged the commit"
+    value: ${{ steps.find.outputs.found }}
+  number:
+    description: "The pull request's number"
+    value: ${{ steps.find.outputs.number }}
+  labels:
+    description: "Its labels' names, as a JSON array"
+    value: ${{ steps.find.outputs.labels }}
+  base:
+    description: "Its base commit"
+    value: ${{ steps.find.outputs.base }}
+
+runs:
+  using: composite
+  steps:
+  - name: Find Pull Request
+    id: find
+    shell: bash
+    env:
+      SHA: ${{ inputs.sha }}
+      ACTOR: ${{ github.actor }}
+      ATTEMPTS: ${{ inputs.attempts }}
+      DELAY: ${{ inputs.delay }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    run: |
+      set -euo pipefail
+      bash "${GITHUB_ACTION_PATH}/merged-pr.sh" | tee -a "${GITHUB_OUTPUT}"
