@@ -19,7 +19,8 @@
 #   - actions/version-commit/version-commit.sh: bumps, set versions, tags,
 #     dry runs and refusals, against a local bare remote
 # With `--fixture`, it also configures, builds, tests and packs
-# `tests/fixture` as a header-only and as a compiled library (GoogleTest is
+# `tests/fixture` as a header-only and as a compiled library, and runs
+# `cmake-matrix.yml`'s own steps on it (`run-matrix-steps.py`; GoogleTest is
 # fetched unless FETCHCONTENT_SOURCE_DIR_GOOGLETEST points at a copy).
 # `.github/workflows/self-test.yml` runs it with `--fixture`.
 
@@ -210,6 +211,17 @@ if [ "${1:-}" = "--fixture" ]; then
 		expect "fixture ${kind}: test" 0 '100% tests passed' ctest --test-dir "${build}" -C Release --output-on-failure
 		expect "fixture ${kind}: pack" 0 'generated' bash -c "cd '${build}' && cpack -C Release"
 	done
+
+	# The matrix workflow's own `cmake -P` steps, as a Linux entry runs them.
+	if python3 -c 'import yaml' 2> /dev/null; then
+		steps_ws="${work}/matrix-steps"
+		mkdir -p "${steps_ws}"
+		(cd "${root}" && git ls-files -z --cached --others --exclude-standard | xargs -0 -I{} cp --parents {} "${steps_ws}/")
+		expect "cmake-matrix.yml steps" 0 '^ok: packages' \
+			python3 "${root}/tests/run-matrix-steps.py" "${root}/.github/workflows/cmake-matrix.yml" "${steps_ws}"
+	else
+		echo "skipped: cmake-matrix.yml steps (needs Python with PyYAML)"
+	fi
 
 	tree_after="$(git -C "${root}" diff HEAD -- tests/fixture; git -C "${root}" status --porcelain --untracked-files=no -- tests/fixture)"
 	expect "fixture: configuring left the tree alone" 0 '' test "${tree_before}" = "${tree_after}"

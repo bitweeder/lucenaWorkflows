@@ -539,15 +539,16 @@ jobs:
         file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION unpacked)
         get_filename_component(prefix "unpacked/${CPACK_PACKAGE_FILE_NAME}" ABSOLUTE)
 
-        load_cache(build READ_WITH_PREFIX "" CMAKE_GENERATOR CMAKE_CXX_COMPILER CMAKE_C_COMPILER)
+        # The same generator and C++ compiler (clang-cl isn't on `PATH`). Not
+        # the C compiler: a dependency such as GoogleTest may have enabled C
+        # in the build, but a C++ consumer would warn that it's unused.
+        load_cache(build READ_WITH_PREFIX "" CMAKE_GENERATOR CMAKE_CXX_COMPILER)
 
         set(consumer_args)
 
-        foreach(var IN ITEMS CMAKE_C_COMPILER CMAKE_CXX_COMPILER)
-          if (NOT "${${var}}" STREQUAL "")
-            list(APPEND consumer_args "-D${var}=${${var}}")
-          endif()
-        endforeach()
+        if (NOT "${CMAKE_CXX_COMPILER}" STREQUAL "")
+          list(APPEND consumer_args "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}")
+        endif()
 
         set(extra_args "${consumer_extra}")
         string(REPLACE ";" "\\;" extra_args "${extra_args}")
@@ -584,16 +585,19 @@ jobs:
           return()
         endif()
 
+        # Its own result variable: `find_program` does nothing when the
+        # variable it's given is already set.
         find_program(
-          consumer_exe
+          consumer_path
           NAMES "${consumer_exe}"
           PATHS consumer "consumer/${config}"
           NO_DEFAULT_PATH
+          NO_CACHE
           REQUIRED
         )
 
         execute_process(
-          COMMAND "${consumer_exe}"
+          COMMAND "${consumer_path}"
           RESULT_VARIABLE result
         )
 

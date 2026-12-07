@@ -9,7 +9,7 @@ Shared GitHub workflows, composite actions, CMake modules and settings scripts f
 ## Layout and conventions
 
 - `.github/workflows/`: the reusable workflows (`on: workflow_call`), plus `self-test.yml`, this repository's own CI. Each file's header documents its inputs and shows a caller; keep it current.
-- `actions/<name>/`: composite actions. Scripts the workflows need live beside an action and are reached through `GITHUB_ACTION_PATH`, because a reusable workflow's checkout is the caller's repository, not this one. Workflows refer to the actions as `bitweeder/lucenaWorkflows/actions/<name>@v1`; a reusable workflow can't name its own ref, so they run the actions as `v1` has them.
+- `actions/<name>/`: composite actions. Scripts the workflows need live beside an action and are reached through `GITHUB_ACTION_PATH`, because a reusable workflow's checkout is the caller's repository, not this one. Workflows refer to the actions as `bitweeder/lucenaWorkflows/actions/<name>@v1`; a reusable workflow can't name its own ref, so they run the actions as `v1` has them. That's also why neither this repository nor any caller can require SHA-pinned actions in its Actions settings (the policy applies to the repository where the run happens, nested actions included); pin every third-party action by hand instead.
 - `cmake/`: modules (`include (LucenaX)`) and `cmake -P` scripts (`LucenaSetVersion.cmake`, `LucenaFormatRun.cmake`, `LucenaInstallTestRun.cmake`). Functions are `lucena_*` and variables `LUCENA_*`. There's deliberately no top-level `CMakeLists.txt`, so `FetchContent_MakeAvailable` only downloads the repository.
 - `tools/settings/apply-settings.sh` applies the GitHub settings the workflows expect (labels, rulesets, Pages, variables, secrets) with `gh`. Settings changes are always scripts the maintainer runs by hand, never applied from an agent session. `self.sh` holds this repository's own settings, and `tools/release.sh` tags releases.
 - `tests/run-tests.sh` tests the scripts offline; `tests/fixture/` is a small project that uses every module.
@@ -35,6 +35,6 @@ These came out of lucenaBAL's CI and were confirmed there; keep them when changi
 
 ## Verifying changes
 
-- `tests/run-tests.sh --fixture` locally; extend it when a script gains a mode or an error.
+- `tests/run-tests.sh --fixture` locally; extend it when a script gains a mode or an error. It includes `tests/run-matrix-steps.py`, which runs `cmake-matrix.yml`'s own `cmake -P` steps on the fixture as a Linux entry would and fails on any CMake warning; run it after any change to those steps.
 - Workflows can't run locally. Check YAML with a parser, simulate shell steps with stubs (as `run-tests.sh` does for `version-commit.sh` with a local bare remote), and say what still needs a GitHub run.
 - Check settings scripts with `--dry-run` and a stub `gh` on `PATH`.

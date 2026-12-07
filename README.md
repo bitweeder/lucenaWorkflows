@@ -73,6 +73,7 @@ These steps stay manual:
 - **The release App.** Create a GitHub App with Repository permissions → Contents: Read and write, and no webhook. Install it on each repository, or once on all of them, and store its client ID and a private key as each repository's secrets. Personal accounts have no organization secrets, so callers pass them to `bump-version.yml` and `tag-release.yml` explicitly. `secrets: inherit` only works within an organization.
 - **Classic branch protection.** Remove any that duplicates the ruleset: classic protection can't let an App bypass required checks.
 - **Actions access.** While this repository is private, other repositories can use its workflows only if its Settings → Actions → Access allows repositories owned by the user. `tools/settings/self.sh` sets that.
+- **No SHA-pinning requirement.** Leave "Require actions to be pinned to a full-length commit SHA" off in Settings → Actions → General, here and in every repository that calls these workflows. The reusable workflows call this repository's actions at `v1`, and a commit can't pin itself to its own SHA. The policy is enforced in the repository where the run happens, which for a caller's run is the caller's. Every third-party action is pinned to a SHA by convention instead.
 
 ## Versioning
 
