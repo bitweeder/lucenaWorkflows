@@ -31,15 +31,21 @@
 #                            login (SLUG[bot]), not its display name. A private
 #                            App usually can't be looked up with `gh`'s own
 #                            login, even by its owner; use --app-id for one.
-#   --check NAME             a status check the default branch requires;
-#                            repeatable; default `CI Result`
+#   --no-app                 the repository has no release App (it doesn't
+#                            bump versions or tag releases through one), so
+#                            don't warn that none was given
+#   --check NAME             a status check the default branch requires,
+#                            from GitHub Actions; repeatable; default
+#                            `CI Result`
+#   --approvals N            approving reviews a pull request needs; default 1
+#   --no-pull-request        don't require pull requests
+#   --no-signatures          don't require signed commits
 #   --no-labels              skip the `version:*` labels
-#   --no-branch-ruleset      skip the default branch's ruleset
-#   --require-pr             the default branch also requires pull requests
-#   --admin-bypass MODE      let repository admins bypass both rulesets:
-#                            `always`, `pull_request` (only when merging a
-#                            pull request) or `none` (default)
-#   --no-tag-ruleset         skip the release tag ruleset
+#   --no-branch-ruleset      skip both default-branch rulesets
+#   --admin-bypass MODE      let repository admins bypass "Merge Hygiene" and
+#                            "Release Tags": `always` (default), `pull_request`
+#                            (only when merging a pull request) or `none`
+#   --no-tag-ruleset         skip "Release Tags"
 #   --tag-pattern PATTERN    the tags it protects; default `refs/tags/v*`
 #   --no-tag-creation        let anyone with write access create those tags
 #                            (by default only the App and bypassers can)
@@ -49,6 +55,24 @@
 #   --secret NAME=VALUE      set an Actions secret; `NAME=@FILE` reads it
 #                            from a file; repeatable
 #   --delete-branch-on-merge delete pull request branches once merged
+#
+# The rulesets, as lucenaBAL first set them up:
+#   - "Merge Hygiene" on the default branch: signed commits; the checks, from
+#     GitHub Actions only (so no other integration can report them), required
+#     on a pull request's own head but not up to date with the branch, since
+#     every merge is followed by a version bump commit that would otherwise
+#     make every other pull request stale; a pull request with an approval.
+#     The release App bypasses it (its bump and release commits are pushed
+#     directly, unsigned), and so do admins (a sole maintainer can't approve
+#     their own pull request).
+#   - "No force pushes or deletions" on the default branch, with no bypass
+#     at all, so not even the App or an admin can rewrite or delete it. That's
+#     why it's a separate ruleset.
+#   - "Release Tags": release tags can't be moved or deleted, and, unless
+#     --no-tag-creation, only the App and admins can create them.
+# Each is updated in place when it exists. Earlier versions of this script
+# made "default branch" and "release tags": the first is deleted once the new
+# ones exist, and the second is renamed.
 #
 # What stays manual:
 #   - creating the release App (Contents: read and write; no webhook) and
@@ -69,11 +93,14 @@ repo=""
 dry_run=false
 app_slug=""
 app_id=""
+no_app=false
 checks=()
 labels=true
 branch_ruleset=true
-require_pr=false
-admin_bypass=none
+pull_request=true
+approvals=1
+signatures=true
+admin_bypass=always
 tag_ruleset=true
 tag_pattern="refs/tags/v*"
 tag_creation=true
@@ -93,10 +120,13 @@ while [ $# -gt 0 ]; do
 		--dry-run) dry_run=true; shift ;;
 		--app-slug) app_slug="$2"; shift 2 ;;
 		--app-id) app_id="$2"; shift 2 ;;
+		--no-app) no_app=true; shift ;;
 		--check) checks+=("$2"); shift 2 ;;
 		--no-labels) labels=false; shift ;;
 		--no-branch-ruleset) branch_ruleset=false; shift ;;
-		--require-pr) require_pr=true; shift ;;
+		--approvals) approvals="$2"; shift 2 ;;
+		--no-pull-request) pull_request=false; shift ;;
+		--no-signatures) signatures=false; shift ;;
 		--admin-bypass) admin_bypass="$2"; shift 2 ;;
 		--no-tag-ruleset) tag_ruleset=false; shift ;;
 		--tag-pattern) tag_pattern="$2"; shift 2 ;;
@@ -117,6 +147,11 @@ fi
 
 if [ -n "${app_id}" ] && ! [[ "${app_id}" =~ ^[0-9]+$ ]]; then
 	echo "--app-id takes the numeric App ID, not '${app_id}'" >&2
+	exit 2
+fi
+
+if ! [[ "${approvals}" =~ ^[0-9]+$ ]]; then
+	echo "--approvals takes a number, not '${approvals}'" >&2
 	exit 2
 fi
 
@@ -192,7 +227,7 @@ fi
 if [ -n "${app_id}" ]; then
 	bypass_actors="$(jq -n --argjson id "${app_id}" \
 		'[{actor_id: $id, actor_type: "Integration", bypass_mode: "always"}]')"
-elif [ "${branch_ruleset}" = "true" ] || [ "${tag_ruleset}" = "true" ]; then
+elif [ "${no_app}" = "false" ] && { [ "${branch_ruleset}" = "true" ] || [ "${tag_ruleset}" = "true" ]; }; then
 	echo "Warning: no --app-slug or --app-id, so the release App can't bypass the rulesets" >&2
 fi
 
@@ -203,12 +238,22 @@ if [ "${admin_bypass}" != "none" ]; then
 		<<<"${bypass_actors}")"
 fi
 
-# Creates the named ruleset, or replaces it if it exists.
-apply_ruleset() {
-	local name="$1" body="$2" id
+# The ID of the repository's own ruleset with this name, if any.
+ruleset_id() {
+	gh api "repos/${repo}/rulesets?includes_parents=false" \
+		--jq ".[] | select(.name == \"$1\") | .id" | head -1
+}
 
-	id="$(gh api "repos/${repo}/rulesets?includes_parents=false" \
-		--jq ".[] | select(.name == \"${name}\") | .id" | head -1)"
+# Creates the named ruleset, or replaces it if it exists, under that name or
+# under the earlier name given as the third argument.
+apply_ruleset() {
+	local name="$1" body="$2" old_name="${3:-}" id
+
+	id="$(ruleset_id "${name}")"
+
+	if [ -z "${id}" ] && [ -n "${old_name}" ]; then
+		id="$(ruleset_id "${old_name}")"
+	fi
 
 	if [ -n "${id}" ]; then
 		echo "Updating ruleset '${name}' (${id})"
@@ -230,33 +275,59 @@ if [ "${labels}" = "true" ]; then
 fi
 
 if [ "${branch_ruleset}" = "true" ]; then
-	checks_json="$(printf '%s\n' "${checks[@]}" | jq -R . | jq -s '[.[] | {context: .}]')"
+	# 15368 is GitHub Actions.
+	checks_json="$(printf '%s\n' "${checks[@]}" | jq -R . \
+		| jq -s '[.[] | {context: ., integration_id: 15368}]')"
 	body="$(jq -n \
 		--argjson bypass "${bypass_actors}" \
 		--argjson checks "${checks_json}" \
-		--argjson require_pr "${require_pr}" \
+		--argjson signatures "${signatures}" \
+		--argjson pull_request "${pull_request}" \
+		--argjson approvals "${approvals}" \
 		'{
-			name: "default branch",
+			name: "Merge Hygiene",
 			target: "branch",
 			enforcement: "active",
 			conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
 			bypass_actors: $bypass,
-			rules: ([
-				{type: "deletion"},
-				{type: "non_fast_forward"},
-				{type: "required_status_checks", parameters: {
+			rules: (
+				(if $signatures then [{type: "required_signatures"}] else [] end)
+				+ [{type: "required_status_checks", parameters: {
 					strict_required_status_checks_policy: false,
+					do_not_enforce_on_create: true,
 					required_status_checks: $checks
-				}}
-			] + (if $require_pr then [{type: "pull_request", parameters: {
-				required_approving_review_count: 0,
-				dismiss_stale_reviews_on_push: false,
-				require_code_owner_review: false,
-				require_last_push_approval: false,
-				required_review_thread_resolution: false
-			}}] else [] end))
+				}}]
+				+ (if $pull_request then [{type: "pull_request", parameters: {
+					required_approving_review_count: $approvals,
+					dismiss_stale_reviews_on_push: false,
+					required_reviewers: [],
+					require_code_owner_review: false,
+					require_last_push_approval: false,
+					required_review_thread_resolution: false,
+					require_extra_approval_for_unattributed_changes: true,
+					allowed_merge_methods: ["merge", "squash", "rebase"]
+				}}] else [] end)
+			)
 		}')"
-	apply_ruleset "default branch" "${body}"
+	apply_ruleset "Merge Hygiene" "${body}"
+
+	body="$(jq -n '{
+		name: "No force pushes or deletions",
+		target: "branch",
+		enforcement: "active",
+		conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
+		bypass_actors: [],
+		rules: [{type: "deletion"}, {type: "non_fast_forward"}]
+	}')"
+	apply_ruleset "No force pushes or deletions" "${body}"
+
+	# The single ruleset earlier versions made; the two above replace it.
+	old_id="$(ruleset_id "default branch")"
+
+	if [ -n "${old_id}" ]; then
+		echo "Deleting the old ruleset 'default branch' (${old_id})"
+		run gh api --silent -X DELETE "repos/${repo}/rulesets/${old_id}"
+	fi
 fi
 
 if [ "${tag_ruleset}" = "true" ]; then
@@ -265,7 +336,7 @@ if [ "${tag_ruleset}" = "true" ]; then
 		--arg pattern "${tag_pattern}" \
 		--argjson creation "${tag_creation}" \
 		'{
-			name: "release tags",
+			name: "Release Tags",
 			target: "tag",
 			enforcement: "active",
 			conditions: {ref_name: {include: [$pattern], exclude: []}},
@@ -273,7 +344,7 @@ if [ "${tag_ruleset}" = "true" ]; then
 			rules: ([{type: "deletion"}, {type: "non_fast_forward"}, {type: "update"}]
 				+ (if $creation then [{type: "creation"}] else [] end))
 		}')"
-	apply_ruleset "release tags" "${body}"
+	apply_ruleset "Release Tags" "${body}" "release tags"
 fi
 
 if [ "${pages}" = "true" ]; then

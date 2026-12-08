@@ -68,11 +68,16 @@ tools/settings/apply-settings.sh --app-slug <release-app> --pages \
 	--secret RELEASE_APP_PRIVATE_KEY=@<app>.private-key.pem
 ```
 
-It creates the `version:*` labels and a ruleset on the default branch that requires `CI Result` and blocks deletion and force-pushes, with the release App allowed to bypass it. It also adds a ruleset that lets only the App (and any bypassers) create, move or delete `v*` tags. See the script's header for every option.
+It creates the `version:*` labels and three rulesets, the layout lucenaBAL started with:
+- **Merge Hygiene** (default branch): signed commits; `CI Result`, accepted only from GitHub Actions; and a pull request with one approval. The check isn't required to be up to date with the branch, because every merge is followed by a version bump commit, which would otherwise make every other open pull request stale. The release App bypasses it, since its bump and release commits are pushed directly and unsigned. Admins bypass it too, since a sole maintainer can't approve their own pull request.
+- **No force pushes or deletions** (default branch): with no bypass at all, so not even the App or an admin can rewrite `main`. That's why it's separate.
+- **Release Tags** (`v*`): tags can't be moved or deleted, and only the App and admins can create them.
+
+Options adjust it (`--approvals`, `--no-pull-request`, `--no-signatures`, `--no-tag-creation`, `--no-app`), and each ruleset is updated in place.
 
 These steps stay manual:
 - **The release App.** Create a GitHub App with Repository permissions → Contents: Read and write, and no webhook. Install it on each repository, or once on all of them, and store its client ID and a private key as each repository's secrets. Personal accounts have no organization secrets, so callers pass them to `bump-version.yml` and `tag-release.yml` explicitly. `secrets: inherit` only works within an organization.
-- **Classic branch protection.** Remove any that duplicates the ruleset: classic protection can't let an App bypass required checks.
+- **Classic branch protection.** Remove any that duplicates the rulesets: classic protection can't let an App bypass required checks.
 - **Actions access.** While this repository is private, other repositories can use its workflows only if its Settings → Actions → Access allows repositories owned by the user. `tools/settings/self.sh` sets that.
 - **No SHA-pinning requirement.** Leave "Require actions to be pinned to a full-length commit SHA" off in Settings → Actions → General, here and in every repository that calls these workflows. The reusable workflows call this repository's actions at `v1`, and a commit can't pin itself to its own SHA. The policy is enforced in the repository where the run happens, which for a caller's run is the caller's. Every third-party action is pinned to a SHA by convention instead.
 

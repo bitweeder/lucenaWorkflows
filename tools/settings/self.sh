@@ -15,8 +15,10 @@
 #   - While the repository is private, its workflows and actions are only
 #     usable from the owner's other repositories if Actions access allows
 #     it ("Accessible from repositories owned by the user").
-#   - `main` requires `Self Test Result`. No version labels: this repository
-#     is versioned by hand with `tools/release.sh`.
+#   - The standard rulesets (see `apply-settings.sh`), with `Self Test
+#     Result` as `main`'s check: signed commits and pull requests, which an
+#     admin can bypass, and no force pushes or deletions at all. No version
+#     labels: this repository is versioned by hand with `tools/release.sh`.
 #   - Full release tags (`v1.2.3`) can't be moved or deleted. Major tags
 #     (`v1`) aren't protected, because each release moves one.
 #
@@ -51,8 +53,8 @@ fi
 "${here}/apply-settings.sh" \
 	--repo "${repo}" \
 	--no-labels \
+	--no-app \
 	--check "Self Test Result" \
 	--tag-pattern 'refs/tags/v*.*.*' \
 	--no-tag-creation \
-	--admin-bypass always \
 	"$@"

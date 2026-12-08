@@ -279,7 +279,9 @@ case "$*" in
 	"repo view"*) echo bitweeder/example ;;
 	"api /apps/lucena-release --jq .id") echo 424242 ;;
 	"api /apps/"*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
-	"api repos/bitweeder/example/rulesets"*) ;;
+	"api repos/bitweeder/example/rulesets?"*)
+		while [ $# -gt 0 ] && [ "$1" != "--jq" ]; do shift; done
+		jq -r "$2" <<<"${STUB_RULESETS:-[]}" ;;
 	*) echo "unexpected call: gh $*" >&2; exit 9 ;;
 esac
 STUB
@@ -298,6 +300,49 @@ expect "settings: app id asks no /apps" 0 '^0$' bash -c "grep -c '/apps' '${work
 expect "settings: slug and id refused" 2 'not both' settings --app-slug lucena-release --app-id 777
 expect "settings: id must be numeric" 2 'numeric App ID' settings --app-id lucena-release
 expect "settings: no App warns" 0 'release App can.t bypass' settings
+expect "settings: --no-app doesn't" 1 '' bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings --no-app 2>&1 | grep 'release App can.t bypass'"
+
+# The bodies a dry run prints, as one JSON value per ruleset.
+ruleset_json() {
+	settings "$@" | awk '/^\+ gh api .*rulesets/ {on=1; next} on && /^    / {sub(/^    /, ""); print; next} {on=0}' \
+		| jq -s .
+}
+
+hygiene() { ruleset_json "$@" | jq -c '.[] | select(.name == "Merge Hygiene")'; }
+
+# The named ruleset's bypass list.
+bypass_of() {
+	local name="$1"
+	shift
+	ruleset_json "$@" | jq -c --arg n "${name}" '.[] | select(.name == $n) | .bypass_actors'
+}
+
+# The rule types in Merge Hygiene, space-separated.
+hygiene_rules() { hygiene "$@" | jq -r '[.rules[].type] | join(" ")'; }
+
+# A dry run against a repository that already has these rulesets.
+with_rulesets() {
+	local rulesets="$1"
+	shift
+	STUB_RULESETS="${rulesets}" settings "$@"
+}
+
+expect "rulesets: signatures" 0 '"type":"required_signatures"' hygiene --app-id 777
+expect "rulesets: checks from GitHub Actions" 0 '"context":"CI Result","integration_id":15368' hygiene --app-id 777
+expect "rulesets: not strict" 0 '"strict_required_status_checks_policy":false' hygiene --app-id 777
+expect "rulesets: one approval" 0 '"required_approving_review_count":1' hygiene --app-id 777
+expect "rulesets: App and admins bypass" 0 '^\[\{"actor_id":777,"actor_type":"Integration","bypass_mode":"always"\},\{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"\}\]$' bypass_of "Merge Hygiene" --app-id 777
+expect "rulesets: no bypass for force pushes" 0 '^\[\]$' bypass_of "No force pushes or deletions" --app-id 777
+expect "rulesets: Release Tags bypass" 0 '"actor_id":777' bypass_of "Release Tags" --app-id 777
+expect "rulesets: default rules" 0 '^required_signatures required_status_checks pull_request$' hygiene_rules --app-id 777
+expect "rulesets: --approvals 0" 0 '"required_approving_review_count":0' hygiene --approvals 0
+expect "rulesets: --no-pull-request" 0 '^required_signatures required_status_checks$' hygiene_rules --no-pull-request
+expect "rulesets: --no-signatures" 0 '^required_status_checks pull_request$' hygiene_rules --no-signatures
+expect "rulesets: Release Tags created" 0 'Creating ruleset .Release Tags.' settings --app-id 777
+expect "rulesets: updated in place" 0 "Updating ruleset 'Merge Hygiene' \\(11\\)" with_rulesets '[{"id": 11, "name": "Merge Hygiene"}]' --app-id 777
+expect "rulesets: release tags renamed" 0 "Updating ruleset 'Release Tags' \\(22\\)" with_rulesets '[{"id": 22, "name": "release tags"}]' --app-id 777
+expect "rulesets: old default branch deleted" 0 'gh api --silent -X DELETE repos/bitweeder/example/rulesets/33' with_rulesets '[{"id": 33, "name": "default branch"}]' --app-id 777
+expect "rulesets: --approvals must be a number" 2 'takes a number' settings --approvals one
 
 #	The fixture
 
