@@ -19,16 +19,18 @@
 #
 #   --repo OWNER/NAME        default: the repository `gh repo view` finds
 #   --dry-run                print the calls without making them
-#   --app-slug SLUG          the release GitHub App (`bump-version.yml`,
+#   --app-id ID              the release GitHub App (`bump-version.yml`,
 #                            `tag-release.yml`), which the rulesets let bypass
-#                            them: its slug, lowercase and hyphenated, as in
-#                            its settings URL (github.com/settings/apps/SLUG)
-#                            and its bot's login on its commits (SLUG[bot]);
-#                            not its display name. A private App's slug only
-#                            resolves for an authenticated `gh`.
-#   --app-id ID              the same App by its numeric App ID (on its
-#                            settings page), which survives renaming it;
-#                            instead of --app-slug
+#                            them, by its numeric App ID (on its settings
+#                            page). Prefer it: it never changes, and needs no
+#                            lookup.
+#   --app-slug SLUG          the same App by its slug, looked up through the
+#                            API; instead of --app-id. The slug is lowercase
+#                            and hyphenated, as in its settings URL
+#                            (github.com/settings/apps/SLUG) and its bot's
+#                            login (SLUG[bot]), not its display name. A private
+#                            App usually can't be looked up with `gh`'s own
+#                            login, even by its owner; use --app-id for one.
 #   --check NAME             a status check the default branch requires;
 #                            repeatable; default `CI Result`
 #   --no-labels              skip the `version:*` labels
@@ -168,12 +170,16 @@ bypass_actors='[]'
 if [ -n "${app_slug}" ]; then
 	if ! app_id="$(gh api "/apps/${app_slug}" --jq .id)"; then
 		cat >&2 <<MESSAGE
-No GitHub App with the slug '${app_slug}'. The slug is lowercase and
-hyphenated, and isn't necessarily the App's display name: it's the last part
-of its settings URL (github.com/settings/apps/<slug>), and its bot signs its
-commits as <slug>[bot]. A private App's slug only resolves when gh is
-authenticated as someone who can see it (gh auth status). Or pass the App ID
-from its settings page with --app-id instead.
+Couldn't look up a GitHub App with the slug '${app_slug}'. If it's a private
+App, that's expected: GitHub only answers for a private App's slug to a
+personal access token or an installation token, not to gh's own login, even
+the App owner's. Pass its numeric App ID, from its settings page, with
+--app-id instead.
+
+Otherwise, check the slug: it's lowercase and hyphenated, and isn't
+necessarily the App's display name. It's the last part of the App's settings
+URL (github.com/settings/apps/<slug>), and its bot signs its commits as
+<slug>[bot].
 MESSAGE
 		exit 1
 	fi

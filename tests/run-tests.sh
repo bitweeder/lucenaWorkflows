@@ -292,7 +292,7 @@ settings() {
 }
 
 expect "settings: slug" 0 '"actor_id": 424242' settings --app-slug lucena-release
-expect "settings: unknown slug" 1 'lowercase and' settings --app-slug lucenaBAL
+expect "settings: unknown slug" 1 'Pass its numeric App ID' settings --app-slug lucenaBAL
 expect "settings: app id" 0 '"actor_id": 777' settings --app-id 777
 expect "settings: app id asks no /apps" 0 '^0$' bash -c "grep -c '/apps' '${work}/stub.log' || true"
 expect "settings: slug and id refused" 2 'not both' settings --app-slug lucena-release --app-id 777
