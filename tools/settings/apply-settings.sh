@@ -20,7 +20,15 @@
 #   --repo OWNER/NAME        default: the repository `gh repo view` finds
 #   --dry-run                print the calls without making them
 #   --app-slug SLUG          the release GitHub App (`bump-version.yml`,
-#                            `tag-release.yml`); the rulesets let it bypass
+#                            `tag-release.yml`), which the rulesets let bypass
+#                            them: its slug, lowercase and hyphenated, as in
+#                            its settings URL (github.com/settings/apps/SLUG)
+#                            and its bot's login on its commits (SLUG[bot]);
+#                            not its display name. A private App's slug only
+#                            resolves for an authenticated `gh`.
+#   --app-id ID              the same App by its numeric App ID (on its
+#                            settings page), which survives renaming it;
+#                            instead of --app-slug
 #   --check NAME             a status check the default branch requires;
 #                            repeatable; default `CI Result`
 #   --no-labels              skip the `version:*` labels
@@ -42,7 +50,11 @@
 #
 # What stays manual:
 #   - creating the release App (Contents: read and write; no webhook) and
-#     installing it on the repository, or on all repositories once
+#     installing it on the repository, or on all repositories once. One App
+#     serves every project: its name doesn't matter, only where it's
+#     installed, the secrets each repository holds, and the rulesets' bypass
+#     lists (which name it by ID). In an organization, organization secrets
+#     replace the per-repository ones.
 #   - storing its client ID and private key as the secrets the workflows
 #     name (e.g. `--secret RELEASE_APP_CLIENT_ID=Iv23… --secret
 #     RELEASE_APP_PRIVATE_KEY=@app.private-key.pem`)
@@ -54,6 +66,7 @@ set -euo pipefail
 repo=""
 dry_run=false
 app_slug=""
+app_id=""
 checks=()
 labels=true
 branch_ruleset=true
@@ -77,6 +90,7 @@ while [ $# -gt 0 ]; do
 		--repo) repo="$2"; shift 2 ;;
 		--dry-run) dry_run=true; shift ;;
 		--app-slug) app_slug="$2"; shift 2 ;;
+		--app-id) app_id="$2"; shift 2 ;;
 		--check) checks+=("$2"); shift 2 ;;
 		--no-labels) labels=false; shift ;;
 		--no-branch-ruleset) branch_ruleset=false; shift ;;
@@ -93,6 +107,16 @@ while [ $# -gt 0 ]; do
 		*) echo "Unknown option: $1" >&2; usage 2 ;;
 	esac
 done
+
+if [ -n "${app_slug}" ] && [ -n "${app_id}" ]; then
+	echo "Give --app-slug or --app-id, not both" >&2
+	exit 2
+fi
+
+if [ -n "${app_id}" ] && ! [[ "${app_id}" =~ ^[0-9]+$ ]]; then
+	echo "--app-id takes the numeric App ID, not '${app_id}'" >&2
+	exit 2
+fi
 
 case "${admin_bypass}" in
 	always | pull_request | none) ;;
@@ -142,12 +166,28 @@ run_api_body() {
 bypass_actors='[]'
 
 if [ -n "${app_slug}" ]; then
-	app_id="$(gh api "/apps/${app_slug}" --jq .id)"
+	if ! app_id="$(gh api "/apps/${app_slug}" --jq .id)"; then
+		cat >&2 <<MESSAGE
+No GitHub App with the slug '${app_slug}'. The slug is lowercase and
+hyphenated, and isn't necessarily the App's display name: it's the last part
+of its settings URL (github.com/settings/apps/<slug>), and its bot signs its
+commits as <slug>[bot]. A private App's slug only resolves when gh is
+authenticated as someone who can see it (gh auth status). Or pass the App ID
+from its settings page with --app-id instead.
+MESSAGE
+		exit 1
+	fi
+
 	echo "App ${app_slug}: ${app_id}"
+elif [ -n "${app_id}" ]; then
+	echo "App ID: ${app_id}"
+fi
+
+if [ -n "${app_id}" ]; then
 	bypass_actors="$(jq -n --argjson id "${app_id}" \
 		'[{actor_id: $id, actor_type: "Integration", bypass_mode: "always"}]')"
 elif [ "${branch_ruleset}" = "true" ] || [ "${tag_ruleset}" = "true" ]; then
-	echo "Warning: no --app-slug, so the release App can't bypass the rulesets" >&2
+	echo "Warning: no --app-slug or --app-id, so the release App can't bypass the rulesets" >&2
 fi
 
 if [ "${admin_bypass}" != "none" ]; then

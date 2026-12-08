@@ -20,6 +20,7 @@
 #     dry runs and refusals, against a local bare remote
 #   - actions/merged-pr/merged-pr.sh, against a stub `gh`
 #   - bump-version.yml's Choose Bump step for each event (`run-step.py`)
+#   - tools/settings/apply-settings.sh's App options, as dry runs
 # With `--fixture`, it also configures, builds, tests and packs
 # `tests/fixture` as a header-only and as a compiled library, and runs
 # `cmake-matrix.yml`'s own steps on it (`run-matrix-steps.py`; GoogleTest is
@@ -266,6 +267,37 @@ if python3 -c 'import yaml' 2> /dev/null; then
 else
 	echo "skipped: Choose Bump (needs Python with PyYAML)"
 fi
+
+#	apply-settings.sh, as dry runs against a stub `gh` that knows one App
+
+settings_stub="${work}/settings-stub"
+mkdir -p "${settings_stub}"
+cat > "${settings_stub}/gh" <<'STUB'
+#!/usr/bin/env bash
+echo "gh ${1:-} ${2:-}" >> "${STUB_LOG}"
+case "$*" in
+	"repo view"*) echo bitweeder/example ;;
+	"api /apps/lucena-release --jq .id") echo 424242 ;;
+	"api /apps/"*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+	"api repos/bitweeder/example/rulesets"*) ;;
+	*) echo "unexpected call: gh $*" >&2; exit 9 ;;
+esac
+STUB
+chmod +x "${settings_stub}/gh"
+
+settings() {
+	rm -f "${work}/stub.log"
+	env PATH="${settings_stub}:${PATH}" STUB_LOG="${work}/stub.log" \
+		bash "${root}/tools/settings/apply-settings.sh" --dry-run --no-labels "$@"
+}
+
+expect "settings: slug" 0 '"actor_id": 424242' settings --app-slug lucena-release
+expect "settings: unknown slug" 1 'lowercase and' settings --app-slug lucenaBAL
+expect "settings: app id" 0 '"actor_id": 777' settings --app-id 777
+expect "settings: app id asks no /apps" 0 '^0$' bash -c "grep -c '/apps' '${work}/stub.log' || true"
+expect "settings: slug and id refused" 2 'not both' settings --app-slug lucena-release --app-id 777
+expect "settings: id must be numeric" 2 'numeric App ID' settings --app-id lucena-release
+expect "settings: no App warns" 0 'release App can.t bypass' settings
 
 #	The fixture
 
