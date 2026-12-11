@@ -13,9 +13,9 @@
 # library on every default entry, packing and checking each package.
 # `Self Test Result` is the check to require.
 #
-# The reusable workflows call this repository's actions at `@v1`, not at the
+# The reusable workflows call this repository's actions at `@v2`, not at the
 # commit being tested, since a reusable workflow can't name its own ref; the
-# matrix job therefore tests the actions as `v1` has them. Move `v1` only
+# matrix job therefore tests the actions as `v2` has them. Move `v2` only
 # after a release whose actions pass here (`tools/release.sh`).
 
 name: Self Test

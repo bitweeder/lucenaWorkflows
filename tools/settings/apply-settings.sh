@@ -54,7 +54,26 @@
 #   --var NAME=VALUE         set an Actions variable; repeatable
 #   --secret NAME=VALUE      set an Actions secret; `NAME=@FILE` reads it
 #                            from a file; repeatable
-#   --delete-branch-on-merge delete pull request branches once merged
+#   --description TEXT       set the repository's description
+#   --homepage URL           set the repository's website (e.g. its Pages URL)
+#   --no-delete-branch-on-merge
+#                            leave "automatically delete head branches" alone
+#                            (by default it's turned on); the old
+#                            --delete-branch-on-merge is accepted and does
+#                            nothing
+#   --wiki                   leave the wiki alone (by default it's turned off)
+#   --projects               leave Projects alone (by default it's turned off)
+#   --no-security            leave security settings alone (by default:
+#                            Dependabot alerts and security updates, and
+#                            secret scanning with push protection, which a
+#                            private repository may not have)
+#   --vulnerability-reporting
+#                            turn on private vulnerability reporting
+#   --no-workflow-permissions
+#                            leave the Actions token defaults alone (by
+#                            default `GITHUB_TOKEN` gets read-only access, and
+#                            Actions can't approve pull requests; every
+#                            workflow states the permissions it needs)
 #
 # The rulesets, as lucenaBAL first set them up:
 #   - "Merge Hygiene" on the default branch: signed commits; the checks, from
@@ -73,6 +92,12 @@
 # Each is updated in place when it exists. Earlier versions of this script
 # made "default branch" and "release tags": the first is deleted once the new
 # ones exist, and the second is renamed.
+#
+# Since v2 it also sets, unless an option above says not to, the repository
+# settings every Lucena project shares: head branches deleted once merged; no
+# wiki or Projects; Dependabot alerts and security updates, and secret
+# scanning with push protection; and a read-only `GITHUB_TOKEN` by default
+# that can't approve pull requests. v1 changed none of these unless asked.
 #
 # What stays manual:
 #   - creating the release App (Contents: read and write; no webhook) and
@@ -107,7 +132,16 @@ tag_creation=true
 pages=false
 vars=()
 secrets=()
-delete_branch=false
+description=""
+description_set=false
+homepage=""
+homepage_set=false
+delete_branch=true
+wiki=false
+projects=false
+security=true
+vulnerability_reporting=false
+workflow_permissions=true
 
 usage() {
 	sed -n '/^# Usage:/,/^# What stays manual:/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'
@@ -134,7 +168,15 @@ while [ $# -gt 0 ]; do
 		--pages) pages=true; shift ;;
 		--var) vars+=("$2"); shift 2 ;;
 		--secret) secrets+=("$2"); shift 2 ;;
+		--description) description="$2"; description_set=true; shift 2 ;;
+		--homepage) homepage="$2"; homepage_set=true; shift 2 ;;
 		--delete-branch-on-merge) delete_branch=true; shift ;;
+		--no-delete-branch-on-merge) delete_branch=false; shift ;;
+		--wiki) wiki=true; shift ;;
+		--projects) projects=true; shift ;;
+		--no-security) security=false; shift ;;
+		--vulnerability-reporting) vulnerability_reporting=true; shift ;;
+		--no-workflow-permissions) workflow_permissions=false; shift ;;
 		-h | --help) usage 0 ;;
 		*) echo "Unknown option: $1" >&2; usage 2 ;;
 	esac
@@ -382,9 +424,61 @@ for assignment in "${secrets[@]+"${secrets[@]}"}"; do
 	fi
 done
 
+# The repository's own settings, in one `gh repo edit`.
+edit_args=()
+
+if [ "${description_set}" = "true" ]; then
+	echo "Description: ${description}"
+	edit_args+=(--description "${description}")
+fi
+
+if [ "${homepage_set}" = "true" ]; then
+	echo "Homepage: ${homepage}"
+	edit_args+=(--homepage "${homepage}")
+fi
+
 if [ "${delete_branch}" = "true" ]; then
 	echo "Delete branches on merge"
-	run gh repo edit "${repo}" --delete-branch-on-merge
+	edit_args+=(--delete-branch-on-merge)
+fi
+
+if [ "${wiki}" = "false" ]; then
+	echo "No wiki"
+	edit_args+=(--enable-wiki=false)
+fi
+
+if [ "${projects}" = "false" ]; then
+	echo "No Projects"
+	edit_args+=(--enable-projects=false)
+fi
+
+if [ ${#edit_args[@]} -gt 0 ]; then
+	run gh repo edit "${repo}" "${edit_args[@]}"
+fi
+
+if [ "${security}" = "true" ]; then
+	echo "Security: Dependabot alerts and security updates, secret scanning with push protection"
+	run gh api --silent -X PUT "repos/${repo}/vulnerability-alerts"
+	run gh api --silent -X PUT "repos/${repo}/automated-security-fixes"
+	body="$(jq -n '{security_and_analysis: {
+		secret_scanning: {status: "enabled"},
+		secret_scanning_push_protection: {status: "enabled"}
+	}}')"
+	run_api_body "${body}" -X PATCH "repos/${repo}"
+fi
+
+if [ "${vulnerability_reporting}" = "true" ]; then
+	echo "Private vulnerability reporting"
+	run gh api --silent -X PUT "repos/${repo}/private-vulnerability-reporting"
+fi
+
+if [ "${workflow_permissions}" = "true" ]; then
+	echo "Actions: read-only GITHUB_TOKEN by default, can't approve pull requests"
+	body="$(jq -n '{
+		default_workflow_permissions: "read",
+		can_approve_pull_request_reviews: false
+	}')"
+	run_api_body "${body}" -X PUT "repos/${repo}/actions/permissions/workflow"
 fi
 
 echo "Done"

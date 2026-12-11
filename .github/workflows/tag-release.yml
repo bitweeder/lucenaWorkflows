@@ -31,7 +31,7 @@
 #     cancel-in-progress: false
 #   jobs:
 #     release:
-#       uses: bitweeder/lucenaWorkflows/.github/workflows/tag-release.yml@v1
+#       uses: bitweeder/lucenaWorkflows/.github/workflows/tag-release.yml@v2
 #       with:
 #         version-file: cmake/Version.cmake
 #         version: ${{ inputs.version }}
@@ -95,7 +95,7 @@ jobs:
         token: ${{ steps.app.outputs.token }}
 
     - name: Set Version and Tag
-      uses: bitweeder/lucenaWorkflows/actions/version-commit@v1
+      uses: bitweeder/lucenaWorkflows/actions/version-commit@v2
       with:
         token: ${{ steps.app.outputs.token }}
         app-slug: ${{ steps.app.outputs.app-slug }}

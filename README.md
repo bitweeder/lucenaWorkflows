@@ -1,6 +1,6 @@
 # lucenaWorkflows
 
-Shared CI, release automation and CMake modules for Lucena projects, extracted from [lucenaBAL](https://github.com/bitweeder/lucenaBAL). Projects call the reusable workflows and composite actions by version (`@v1`) and fetch the CMake modules at the same version, so a fix here reaches every project when it moves to the new version.
+Shared CI, release automation and CMake modules for Lucena projects, extracted from [lucenaBAL](https://github.com/bitweeder/lucenaBAL). Projects call the reusable workflows and composite actions by version (`@v2`) and fetch the CMake modules at the same version, so a fix here reaches every project when it moves to the new version.
 
 New projects start from the Copier template [lucenaRepoT](https://github.com/bitweeder/lucenaRepoT), which writes the thin per-repository files (caller workflows, `CMakeLists.txt`, version file, settings script) that point here. Existing projects can adopt it the same way (see its README), or wire up the pieces below by hand.
 
@@ -49,7 +49,7 @@ include (FetchContent)
 FetchContent_Declare (
 	lucenaWorkflows
 	GIT_REPOSITORY https://github.com/bitweeder/lucenaWorkflows.git
-	GIT_TAG v1
+	GIT_TAG v2
 	GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable (lucenaWorkflows)
@@ -75,17 +75,27 @@ It creates the `version:*` labels and three rulesets, the layout lucenaBAL start
 
 Options adjust it (`--approvals`, `--no-pull-request`, `--no-signatures`, `--no-tag-creation`, `--no-app`), and each ruleset is updated in place.
 
+It also sets the repository settings every Lucena project shares (since v2), each of which an option turns off:
+- head branches are deleted once merged (`--no-delete-branch-on-merge`)
+- no wiki or Projects (`--wiki`, `--projects`)
+- Dependabot alerts and security updates, and secret scanning with push protection (`--no-security`; a private repository may not offer secret scanning)
+- `GITHUB_TOKEN` is read-only by default, and Actions can't approve pull requests (`--no-workflow-permissions`). Every workflow here, and every caller lucenaRepoT writes, states the permissions it needs.
+
+`--description` and `--homepage` set the repository's About box, and `--vulnerability-reporting` turns on private vulnerability reporting.
+
 These steps stay manual:
 - **The release App.** Create a GitHub App with Repository permissions → Contents: Read and write, and no webhook. Install it on each repository, or once on all of them, and store its client ID and a private key as each repository's secrets. Personal accounts have no organization secrets, so callers pass them to `bump-version.yml` and `tag-release.yml` explicitly. `secrets: inherit` only works within an organization.
 - **Classic branch protection.** Remove any that duplicates the rulesets: classic protection can't let an App bypass required checks.
 - **Actions access.** While this repository is private, other repositories can use its workflows only if its Settings → Actions → Access allows repositories owned by the user. `tools/settings/self.sh` sets that.
-- **No SHA-pinning requirement.** Leave "Require actions to be pinned to a full-length commit SHA" off in Settings → Actions → General, here and in every repository that calls these workflows. The reusable workflows call this repository's actions at `v1`, and a commit can't pin itself to its own SHA. The policy is enforced in the repository where the run happens, which for a caller's run is the caller's. Every third-party action is pinned to a SHA by convention instead.
+- **No SHA-pinning requirement.** Leave "Require actions to be pinned to a full-length commit SHA" off in Settings → Actions → General, here and in every repository that calls these workflows. The reusable workflows call this repository's actions at `v2`, and a commit can't pin itself to its own SHA. The policy is enforced in the repository where the run happens, which for a caller's run is the caller's. Every third-party action is pinned to a SHA by convention instead.
 
 ## Versioning
 
 Releases are tagged `vX.Y.Z` by `tools/release.sh`, which also moves the major tag `vX` that consumers pin. Inside a major version, a caller never needs to change: inputs are only added, with defaults that keep the old behaviour. Anything else starts a new major version.
 
-The reusable workflows call this repository's actions at `@v1`, because a reusable workflow can't name the ref it was called at. So `v1` must exist before any workflow here can run, `Self Test` included. To bootstrap a new repository: push `main`, run `tools/release.sh 1.0.0`, then rerun `Self Test`. A new major version must update those `@v1` references in the same release.
+The reusable workflows call this repository's actions at `@v2`, because a reusable workflow can't name the ref it was called at. So `v2` must exist before any workflow here can run, `Self Test` included. To bootstrap a new repository: push `main`, run `tools/release.sh 2.0.0`, then rerun `Self Test`. A new major version must update those `@v2` references in the same release, and is bootstrapped the same way: its `Self Test` can't pass until its major tag exists.
+
+**v1 → v2:** `apply-settings.sh` now applies the shared repository settings above by default; v1 changed them only when asked. Nothing else changed. To move, a caller changes `@v1` to `@v2` in its workflows and `GIT_TAG v1` to `GIT_TAG v2` (or its bootstrap's equivalent), and its settings script's default ref; projects made from lucenaRepoT get all of that from `copier update`. `v1` stays where it is.
 
 ## Developing
 

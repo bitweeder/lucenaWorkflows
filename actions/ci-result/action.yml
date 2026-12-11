@@ -16,7 +16,7 @@
 #     needs: [changes, build]
 #     runs-on: ubuntu-latest
 #     steps:
-#     - uses: bitweeder/lucenaWorkflows/actions/ci-result@v1
+#     - uses: bitweeder/lucenaWorkflows/actions/ci-result@v2
 #       with:
 #         needs: ${{ toJSON(needs) }}
 #

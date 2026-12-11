@@ -14,7 +14,7 @@
 # job passes without it.
 #
 #   changes:
-#     uses: bitweeder/lucenaWorkflows/.github/workflows/changes.yml@v1
+#     uses: bitweeder/lucenaWorkflows/.github/workflows/changes.yml@v2
 #     permissions:
 #       contents: read
 #       pull-requests: read
@@ -114,7 +114,7 @@ jobs:
     - name: Classify
       id: docs
       if: steps.base.outputs.classify == 'true'
-      uses: bitweeder/lucenaWorkflows/actions/docs-only@v1
+      uses: bitweeder/lucenaWorkflows/actions/docs-only@v2
       with:
         base: ${{ steps.base.outputs.base }}
         patterns-file: ${{ inputs.patterns-file }}
@@ -127,7 +127,7 @@ jobs:
       if: >-
         steps.base.outputs.classify == 'true' && steps.docs.outputs.code == 'true'
         && inputs.defer && github.ref == format('refs/heads/{0}', inputs.main-branch)
-      uses: bitweeder/lucenaWorkflows/actions/merged-pr@v1
+      uses: bitweeder/lucenaWorkflows/actions/merged-pr@v2
 
     - name: Check for a Version Bump
       id: result

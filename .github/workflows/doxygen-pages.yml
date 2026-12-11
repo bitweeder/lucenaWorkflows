@@ -20,7 +20,7 @@
 #     cancel-in-progress: false
 #   jobs:
 #     docs:
-#       uses: bitweeder/lucenaWorkflows/.github/workflows/doxygen-pages.yml@v1
+#       uses: bitweeder/lucenaWorkflows/.github/workflows/doxygen-pages.yml@v2
 #       permissions:
 #         contents: read
 #         pages: write
@@ -102,7 +102,7 @@ jobs:
         sudo install -m 0755 "doxygen-${DOXYGEN_VERSION}/bin/doxygen" /usr/local/bin/doxygen
         doxygen --version
 
-    - uses: bitweeder/lucenaWorkflows/actions/select-toolchain@v1
+    - uses: bitweeder/lucenaWorkflows/actions/select-toolchain@v2
 
     # A full configure, since some inputs to the docs may be generated.
     - name: Build Docs
