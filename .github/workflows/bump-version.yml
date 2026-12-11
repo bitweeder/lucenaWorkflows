@@ -42,7 +42,7 @@
 #     cancel-in-progress: false
 #   jobs:
 #     bump:
-#       uses: bitweeder/lucenaWorkflows/.github/workflows/bump-version.yml@v1
+#       uses: bitweeder/lucenaWorkflows/.github/workflows/bump-version.yml@v2
 #       permissions:
 #         contents: read
 #         pull-requests: read
@@ -106,7 +106,7 @@ jobs:
     - name: Find Pull Request
       id: pr
       if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', inputs.main-branch)
-      uses: bitweeder/lucenaWorkflows/actions/merged-pr@v1
+      uses: bitweeder/lucenaWorkflows/actions/merged-pr@v2
 
     # What to bump, and which commits to classify, for each kind of event:
     #   push                 the pull request it merged, if any; the commits
@@ -194,7 +194,7 @@ jobs:
     - name: Classify Changes
       if: steps.plan.outputs.bump == 'true' && steps.plan.outputs.classify == 'true'
       id: changes
-      uses: bitweeder/lucenaWorkflows/actions/docs-only@v1
+      uses: bitweeder/lucenaWorkflows/actions/docs-only@v2
       with:
         base: ${{ steps.plan.outputs.base }}
         head: ${{ steps.plan.outputs.head }}
@@ -206,7 +206,7 @@ jobs:
       if: >-
         steps.plan.outputs.bump == 'true'
         && (steps.plan.outputs.classify != 'true' || steps.changes.outputs.code == 'true')
-      uses: bitweeder/lucenaWorkflows/actions/version-commit@v1
+      uses: bitweeder/lucenaWorkflows/actions/version-commit@v2
       with:
         token: ${{ steps.app.outputs.token }}
         app-slug: ${{ steps.app.outputs.app-slug }}

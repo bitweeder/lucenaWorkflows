@@ -11,7 +11,7 @@
 # Usage: tools/release.sh X.Y.Z [--dry-run]
 #
 # Releases lucenaWorkflows: tags `main`'s head `vX.Y.Z` and moves the major
-# tag `vX` to it, which is what consumers pin (`@v1`). Run it by hand from an
+# tag `vX` to it, which is what consumers pin (`@v2`). Run it by hand from an
 # up-to-date `main` whose `Self Test` passed. A new major version (anything
 # that breaks a caller: a renamed input, a changed default, a removed
 # workflow) starts a new major tag; callers move to it deliberately.

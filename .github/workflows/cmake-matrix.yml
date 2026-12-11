@@ -14,7 +14,7 @@
 # `draft-release.yml`. Call it from the project's own workflows:
 #
 #   build:
-#     uses: bitweeder/lucenaWorkflows/.github/workflows/cmake-matrix.yml@v1
+#     uses: bitweeder/lucenaWorkflows/.github/workflows/cmake-matrix.yml@v2
 #     with:
 #       configure-args: |
 #         -DFOO_BUILD_EXTRA_TESTS=ON
@@ -169,7 +169,7 @@ jobs:
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-    - uses: bitweeder/lucenaWorkflows/actions/select-toolchain@v1
+    - uses: bitweeder/lucenaWorkflows/actions/select-toolchain@v2
       with:
         windows-compiler: ${{ matrix.config.compiler || 'cl' }}
 

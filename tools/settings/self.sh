@@ -24,7 +24,7 @@
 #
 # Check by hand: Settings → Actions → General must not require actions to be
 # pinned to a full-length commit SHA. The workflows call this repository's own
-# actions at `v1`, so `Self Test` fails at startup with that requirement on.
+# actions at `v2`, so `Self Test` fails at startup with that requirement on.
 # The same goes for every repository that calls these workflows.
 
 set -euo pipefail

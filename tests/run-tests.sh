@@ -20,7 +20,7 @@
 #     dry runs and refusals, against a local bare remote
 #   - actions/merged-pr/merged-pr.sh, against a stub `gh`
 #   - bump-version.yml's Choose Bump step for each event (`run-step.py`)
-#   - tools/settings/apply-settings.sh's App options, as dry runs
+#   - tools/settings/apply-settings.sh's App options and repository settings, as dry runs
 # With `--fixture`, it also configures, builds, tests and packs
 # `tests/fixture` as a header-only and as a compiled library, and runs
 # `cmake-matrix.yml`'s own steps on it (`run-matrix-steps.py`; GoogleTest is
@@ -343,6 +343,21 @@ expect "rulesets: updated in place" 0 "Updating ruleset 'Merge Hygiene' \\(11\\)
 expect "rulesets: release tags renamed" 0 "Updating ruleset 'Release Tags' \\(22\\)" with_rulesets '[{"id": 22, "name": "release tags"}]' --app-id 777
 expect "rulesets: old default branch deleted" 0 'gh api --silent -X DELETE repos/bitweeder/example/rulesets/33' with_rulesets '[{"id": 33, "name": "default branch"}]' --app-id 777
 expect "rulesets: --approvals must be a number" 2 'takes a number' settings --approvals one
+
+# The repository settings v2 applies by default, and their options.
+expect "repo: defaults in one edit" 0 '^\+ gh repo edit bitweeder/example --delete-branch-on-merge --enable-wiki=false --enable-projects=false$' settings --no-app
+expect "repo: description and homepage" 0 "^\\+ gh repo edit bitweeder/example --description A\\\\ project --homepage https://example.com --delete-branch-on-merge" settings --no-app --description "A project" --homepage https://example.com
+expect "repo: old --delete-branch-on-merge still accepted" 0 '--delete-branch-on-merge --enable-wiki=false' settings --no-app --delete-branch-on-merge
+expect "repo: opt-outs leave nothing to edit" 1 '' bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings --no-app --no-delete-branch-on-merge --wiki --projects | grep 'gh repo edit'"
+expect "security: alerts" 0 '^\+ gh api --silent -X PUT repos/bitweeder/example/vulnerability-alerts$' settings --no-app
+expect "security: security updates" 0 '^\+ gh api --silent -X PUT repos/bitweeder/example/automated-security-fixes$' settings --no-app
+expect "security: push protection" 0 '"secret_scanning_push_protection": \{' settings --no-app
+expect "security: --no-security" 1 '' bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings --no-app --no-security | grep -E 'vulnerability-alerts|secret_scanning'"
+expect "security: no vulnerability reporting by default" 1 '' bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings --no-app | grep private-vulnerability-reporting"
+expect "security: --vulnerability-reporting" 0 'PUT repos/bitweeder/example/private-vulnerability-reporting' settings --no-app --vulnerability-reporting
+expect "actions: read-only token" 0 '"default_workflow_permissions": "read"' settings --no-app
+expect "actions: can't approve" 0 '"can_approve_pull_request_reviews": false' settings --no-app
+expect "actions: --no-workflow-permissions" 1 '' bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings --no-app --no-workflow-permissions | grep actions/permissions"
 
 #	The fixture
 
