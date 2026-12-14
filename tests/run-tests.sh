@@ -282,6 +282,12 @@ case "$*" in
 	"api repos/bitweeder/example/rulesets?"*)
 		while [ $# -gt 0 ] && [ "$1" != "--jq" ]; do shift; done
 		jq -r "$2" <<<"${STUB_RULESETS:-[]}" ;;
+	"api repos/bitweeder/example --jq "*)
+		jq -r "$4" <<<"{\"visibility\": \"${STUB_VISIBILITY:-public}\", \"homepage\": \"${STUB_HOMEPAGE:-}\", \"owner\": {\"type\": \"${STUB_OWNER_TYPE:-User}\", \"login\": \"bitweeder\"}}" ;;
+	"api repos/bitweeder/example/pages") [ -n "${STUB_PAGES:-}" ] ;;
+	"api user --jq .login") echo "${STUB_LOGIN:-bitweeder}" ;;
+	"api user --jq "*) echo "${STUB_PLAN:-free}" ;;
+	"api orgs/bitweeder --jq "*) [ -n "${STUB_PLAN:-}" ] && echo "${STUB_PLAN}" ;;
 	*) echo "unexpected call: gh $*" >&2; exit 9 ;;
 esac
 STUB
@@ -358,6 +364,52 @@ expect "security: --vulnerability-reporting" 0 'PUT repos/bitweeder/example/priv
 expect "actions: read-only token" 0 '"default_workflow_permissions": "read"' settings --no-app
 expect "actions: can't approve" 0 '"can_approve_pull_request_reviews": false' settings --no-app
 expect "actions: --no-workflow-permissions" 1 '' bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings --no-app --no-workflow-permissions | grep actions/permissions"
+
+# Public and private repositories: what the visibility and the owner's plan allow.
+in_state() {
+	local -a stub_env
+	read -r -a stub_env <<<"$1"
+	shift
+	env "${stub_env[@]}" bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings \"\$@\"" settings "$@"
+}
+lacks() {
+	local state="$1" pattern="$2"
+	shift 2
+	if in_state "${state}" "$@" 2>&1 | grep -Eq -- "${pattern}"; then
+		return 1
+	fi
+}
+
+expect "visibility: reported" 0 'Visibility: public · owner plan: free' settings --no-app
+expect "visibility: unknown plan warns" 0 "couldn't read the owner's plan" in_state STUB_LOGIN=someone-else --no-app
+expect "private free: rulesets skipped" 0 'Rulesets: skipped' in_state STUB_VISIBILITY=private --no-app
+expect "private free: no ruleset calls" 0 '' lacks STUB_VISIBILITY=private 'rulesets' --app-id 777 --no-labels
+expect "private free: labels still applied" 0 'gh label create version:major' bash -c "PATH='${settings_stub}':\$PATH STUB_LOG=/dev/null STUB_VISIBILITY=private bash '${root}/tools/settings/apply-settings.sh' --dry-run --no-app"
+expect "private free: Pages skipped" 0 'Pages: skipped; the repository is private' in_state STUB_VISIBILITY=private --no-app --pages
+expect "private free: --private-pages needs a paid plan" 0 'Pages: skipped; a private repository needs GitHub Pro' in_state STUB_VISIBILITY=private --no-app --pages --private-pages
+expect "private free: no secret scanning" 0 'Security: no secret scanning' in_state STUB_VISIBILITY=private --no-app
+expect "private free: Dependabot still on" 0 'PUT repos/bitweeder/example/vulnerability-alerts' in_state STUB_VISIBILITY=private --no-app
+expect "private: no vulnerability reporting" 0 'public repositories only' in_state STUB_VISIBILITY=private --no-app --vulnerability-reporting
+expect "internal counts as private" 0 'Rulesets: skipped' in_state STUB_VISIBILITY=internal --no-app
+expect "private pro: rulesets applied" 0 "Creating ruleset 'Merge Hygiene'" in_state "STUB_VISIBILITY=private STUB_PLAN=pro" --no-app
+expect "private pro: Pages skipped without --private-pages" 0 'Pages: skipped; the repository is private' in_state "STUB_VISIBILITY=private STUB_PLAN=pro" --no-app --pages
+expect "private pro: --private-pages publishes" 0 'POST repos/bitweeder/example/pages' in_state "STUB_VISIBILITY=private STUB_PLAN=pro" --no-app --pages --private-pages
+expect "private user account: no secret scanning even on Pro" 0 'Security: no secret scanning' in_state "STUB_VISIBILITY=private STUB_PLAN=pro" --no-app
+expect "private organization: secret scanning tried" 0 'if the organization has GitHub Secret Protection' in_state "STUB_VISIBILITY=private STUB_OWNER_TYPE=Organization STUB_PLAN=team" --no-app
+expect "public: --pages-homepage" 0 'gh repo edit bitweeder/example --homepage https://bitweeder.github.io/example' settings --no-app --pages --pages-homepage
+expect "private: no --pages-homepage" 0 '' lacks STUB_VISIBILITY=private 'homepage' --no-app --pages --pages-homepage
+expect "private: stale Pages homepage cleared" 0 "--homepage '' " in_state "STUB_VISIBILITY=private STUB_HOMEPAGE=https://bitweeder.github.io/example/" --no-app --pages --pages-homepage
+expect "private: published site removed" 0 'DELETE repos/bitweeder/example/pages' in_state "STUB_VISIBILITY=private STUB_PAGES=1" --no-app --pages
+expect "private: --private-pages keeps the site" 0 '' lacks "STUB_VISIBILITY=private STUB_PLAN=pro STUB_PAGES=1" 'DELETE' --no-app --pages --private-pages
+expect "public: an unmanaged site is left alone" 0 '' lacks STUB_PAGES=1 'DELETE' --no-app
+
+# Changing visibility.
+expect "visibility: must be public or private" 2 'must be public or private' settings --visibility secret
+expect "visibility: to private, then planned as private" 0 'visibility private --accept-visibility-change-consequences' settings --no-app --visibility private
+expect "visibility: to private plans without rulesets" 0 'Rulesets: skipped' settings --no-app --visibility private
+expect "visibility: to public, then planned as public" 0 'Security: secret scanning with push protection' in_state STUB_VISIBILITY=private --no-app --visibility public --pages
+expect "visibility: unchanged" 0 'Already public' settings --no-app --visibility public
+expect "visibility: asks, and stops without a yes" 1 'Not changed; nothing applied' bash -c "PATH='${settings_stub}':\$PATH STUB_LOG=/dev/null bash '${root}/tools/settings/apply-settings.sh' --no-app --visibility private < /dev/null"
 
 #	The fixture
 

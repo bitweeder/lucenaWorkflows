@@ -11,7 +11,10 @@
 # on the image and a pinned Doxygen release (checked against its SHA-256),
 # then publishes them with GitHub's own Pages actions. The repository's Pages
 # source (Settings → Pages → Build and deployment) must be "GitHub Actions";
-# `tools/settings/apply-settings.sh --pages` sets it. The caller chooses when
+# `tools/settings/apply-settings.sh --pages` sets it. When the repository has
+# no Pages site (a private repository's, unless `--private-pages`), the docs
+# are built and uploaded as the `github-pages` artifact but not deployed, and
+# the run says so instead of failing. The caller chooses when
 # to run, typically pushes to the main branch that touch what the docs are
 # built from (an `on.push.paths` filter), plus `workflow_dispatch`:
 #
@@ -70,6 +73,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pages: read
+    outputs:
+      published: ${{ steps.pages.outputs.published }}
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -125,6 +131,22 @@ jobs:
           cp "${INDEX_REDIRECT}" "${HTML_DIR}/index.html"
         fi
 
+    # A private repository usually has no site: its docs would be public.
+    - name: Check Pages
+      id: pages
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        if gh api "repos/${GH_REPO}/pages" > /dev/null 2>&1; then
+          echo "published=true" >> "${GITHUB_OUTPUT}"
+        else
+          echo "published=false" >> "${GITHUB_OUTPUT}"
+          echo "::notice title=Docs not deployed::${GH_REPO} has no GitHub Pages site, so the docs are only uploaded as an artifact. A private repository gets one only with \`apply-settings.sh --pages --private-pages\`."
+        fi
+
     - name: Upload Pages Artifact
       uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
       with:
@@ -133,6 +155,7 @@ jobs:
   deploy:
     name: Deploy Docs
     needs: build
+    if: needs.build.outputs.published == 'true'
     runs-on: ubuntu-latest
     permissions:
       pages: write

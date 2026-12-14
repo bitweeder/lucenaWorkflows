@@ -17,7 +17,8 @@ These GitHub modules are Claude-generated. The package is still being evaluated,
 | `bump-version.yml` | On a push to the main branch that merged a pull request (or by hand), bumps the patch version (or major, minor, or none by label `version:major`, `version:minor`, `version:none`), regenerates the files that carry it, and pushes, as a GitHub App. Docs-only merges aren't bumped. | `contents: read`, `pull-requests: read` |
 | `tag-release.yml` | Run by hand: sets the version (or keeps it), commits, and tags `v<version>`, as a GitHub App, which starts the caller's tag CI. | nothing |
 | `draft-release.yml` | On a tag, creates a draft release holding the run's `package-*` artifacts. | `contents: write` |
-| `doxygen-pages.yml` | Builds Doxygen docs with a pinned Doxygen and publishes them to GitHub Pages. | `contents: read`, `pages: write`, `id-token: write` |
+| `doxygen-pages.yml` | Builds Doxygen docs with a pinned Doxygen and publishes them to GitHub Pages; when the repository has no Pages site (usually a private one), only uploads them as an artifact. | `contents: read`, `pages: write`, `id-token: write` |
+| `visibility-changed.yml` | Called `on: public`: when the repository is made public, opens an issue saying to apply its settings again (see [Changing visibility](#changing-visibility)). | `issues: write` |
 
 Each file's header documents its inputs and shows a caller. A workflow can't hold more permissions than its caller grants, so callers grant at least the column above.
 
@@ -78,10 +79,36 @@ Options adjust it (`--approvals`, `--no-pull-request`, `--no-signatures`, `--no-
 It also sets the repository settings every Lucena project shares (since v2), each of which an option turns off:
 - head branches are deleted once merged (`--no-delete-branch-on-merge`)
 - no wiki or Projects (`--wiki`, `--projects`)
-- Dependabot alerts and security updates, and secret scanning with push protection (`--no-security`; a private repository may not offer secret scanning)
+- Dependabot alerts and security updates, and secret scanning with push protection (`--no-security`)
 - `GITHUB_TOKEN` is read-only by default, and Actions can't approve pull requests (`--no-workflow-permissions`). Every workflow here, and every caller lucenaRepoT writes, states the permissions it needs.
 
-`--description` and `--homepage` set the repository's About box, and `--vulnerability-reporting` turns on private vulnerability reporting.
+`--description` and `--homepage` set the repository's About box (`--pages-homepage` uses the Pages URL while the site is published), and `--vulnerability-reporting` turns on private vulnerability reporting.
+
+#### Public and private repositories
+
+GitHub offers less to a private repository, and how much less depends on the owner's plan. The script reads both (the plan from `gh api user` or `gh api orgs/<owner>`; `unknown` if it can't see it) and applies only what's offered, saying what it skips; an `internal` repository counts as private. An unknown plan is treated as paid, with a warning, so a call the plan doesn't cover fails visibly.
+
+| Setting | Public | Private, Free plan | Private, Pro, Team or Enterprise |
+|---|---|---|---|
+| Rulesets | yes | skipped: GitHub doesn't enforce them | yes |
+| Pages (`--pages`) | yes | skipped | only with `--private-pages`; the site is **public** all the same |
+| Secret scanning, push protection | yes | skipped | personal accounts: skipped; organizations: tried, needs GitHub Secret Protection |
+| Private vulnerability reporting | yes | skipped | skipped |
+| Labels, Dependabot, branch deletion, wiki and Projects, token permissions, variables, secrets | yes | yes | yes |
+
+So a private repository's docs are still built in CI (`doxygen-pages.yml` uploads them as an artifact and deploys only when a Pages site exists) but aren't published unless `--private-pages` says so, since a Pages site is public even when its repository isn't. Private sites need an organization on GitHub Enterprise Cloud.
+
+A private lucenaWorkflows also has to let the owner's other repositories use its workflows (Settings → Actions → Access); see below.
+
+#### Changing visibility
+
+Run the settings script again after making a repository public or private; it converges either way:
+- **Private → public:** it adds whatever the new visibility allows: the rulesets (on Free), Pages, secret scanning with push protection, and vulnerability reporting when asked for.
+- **Public → private:** it unpublishes the Pages site, whose docs would otherwise stay public (unless `--private-pages`), and clears a `--pages-homepage` website. GitHub turns off secret scanning and vulnerability reporting by itself, and on Free stops enforcing the rulesets, which it keeps.
+
+`--visibility public|private` makes the change and applies the rest in one run, e.g. `tools/settings/apply.sh --visibility public`. It asks first (`--yes` skips the question): going public publishes the whole history, and going private loses the repository's stars and watchers. A dry run prints the change and plans the rest as if it were made.
+
+GitHub fires a `public` event when a repository is made public, so a caller of `visibility-changed.yml` opens an issue saying to run the settings script. Nothing fires when a repository is made private. Neither direction applies settings automatically: a workflow would need a GitHub App with Administration: write, far more than the release App (Contents only) should hold.
 
 These steps stay manual:
 - **The release App.** Create a GitHub App with Repository permissions → Contents: Read and write, and no webhook. Install it on each repository, or once on all of them, and store its client ID and a private key as each repository's secrets. Personal accounts have no organization secrets, so callers pass them to `bump-version.yml` and `tag-release.yml` explicitly. `secrets: inherit` only works within an organization.
