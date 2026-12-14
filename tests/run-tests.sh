@@ -367,10 +367,10 @@ expect "actions: --no-workflow-permissions" 1 '' bash -c "$(declare -f settings)
 
 # Public and private repositories: what the visibility and the owner's plan allow.
 in_state() {
-	local -a state
-	read -r -a state <<<"$1"
+	local -a stub_env
+	read -r -a stub_env <<<"$1"
 	shift
-	env "${state[@]}" bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings \"\$@\"" settings "$@"
+	env "${stub_env[@]}" bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings \"\$@\"" settings "$@"
 }
 lacks() {
 	local state="$1" pattern="$2"
