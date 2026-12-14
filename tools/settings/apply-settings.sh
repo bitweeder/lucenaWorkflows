@@ -50,7 +50,14 @@
 #   --no-tag-creation        let anyone with write access create those tags
 #                            (by default only the App and bypassers can)
 #   --pages                  publish GitHub Pages from Actions
-#                            (`doxygen-pages.yml`)
+#                            (`doxygen-pages.yml`); on a private repository,
+#                            only with --private-pages
+#   --private-pages          let --pages publish a private repository's site,
+#                            which is public all the same (it needs a paid
+#                            plan); without it, a private repository's site is
+#                            unpublished
+#   --pages-homepage         make the Pages URL the repository's website while
+#                            the site is published, and clear it once it isn't
 #   --var NAME=VALUE         set an Actions variable; repeatable
 #   --secret NAME=VALUE      set an Actions secret; `NAME=@FILE` reads it
 #                            from a file; repeatable
@@ -68,12 +75,18 @@
 #                            secret scanning with push protection, which a
 #                            private repository may not have)
 #   --vulnerability-reporting
-#                            turn on private vulnerability reporting
+#                            turn on private vulnerability reporting (public
+#                            repositories only)
 #   --no-workflow-permissions
 #                            leave the Actions token defaults alone (by
 #                            default `GITHUB_TOKEN` gets read-only access, and
 #                            Actions can't approve pull requests; every
 #                            workflow states the permissions it needs)
+#   --visibility public|private
+#                            make the repository public or private first, then
+#                            apply everything else as it fits the new
+#                            visibility (see "Changing visibility" below)
+#   --yes                    don't ask before changing the visibility
 #
 # The rulesets, as lucenaBAL first set them up:
 #   - "Merge Hygiene" on the default branch: signed commits; the checks, from
@@ -98,6 +111,40 @@
 # wiki or Projects; Dependabot alerts and security updates, and secret
 # scanning with push protection; and a read-only `GITHUB_TOKEN` by default
 # that can't approve pull requests. v1 changed none of these unless asked.
+#
+# Public and private repositories. The script reads the repository's
+# visibility (`internal` counts as private) and its owner's plan (`free`,
+# `pro`, `team`, …; `unknown` when it can't see it, as for someone else's
+# account or an organization it doesn't administer) and applies only what
+# GitHub offers there, saying what it skips:
+#
+#   setting                     public   private, Free   private, paid plan
+#   rulesets                    yes      no              yes
+#   Pages (--pages)             yes      no              --private-pages only;
+#                                                        the site is public
+#   secret scanning, push       yes      no              organizations with
+#   protection                                           Secret Protection only
+#   --vulnerability-reporting   yes      no              no
+#   everything else             yes      yes             yes
+#
+# An unknown plan counts as paid, with a warning, so a call the plan doesn't
+# cover fails visibly. On a Free plan, GitHub keeps a private repository's
+# rulesets but doesn't enforce them.
+#
+# Changing visibility. Run the script again after any change; it converges
+# either way. Going public adds the rulesets, Pages, secret scanning and
+# vulnerability reporting that the new visibility allows. Going private
+# unpublishes the Pages site (its docs would stay public otherwise) unless
+# --private-pages, clears a --pages-homepage website, and leaves the rest
+# to GitHub, which turns off secret scanning and vulnerability reporting by
+# itself. `--visibility` makes the change and then does all of that in one
+# run; it asks first, since going public publishes the whole history, and
+# going private loses the repository's stars and watchers. GitHub's `public`
+# event lets a workflow notice the change to public (`visibility-changed.yml`
+# opens an issue saying to run this script); nothing fires on a change to
+# private. Applying the settings from a workflow would need an App with
+# Administration: write, far more than the release App should hold, so that
+# stays a manual step.
 #
 # What stays manual:
 #   - creating the release App (Contents: read and write; no webhook) and
@@ -130,6 +177,10 @@ tag_ruleset=true
 tag_pattern="refs/tags/v*"
 tag_creation=true
 pages=false
+private_pages=false
+pages_homepage=false
+new_visibility=""
+yes=false
 vars=()
 secrets=()
 description=""
@@ -166,6 +217,10 @@ while [ $# -gt 0 ]; do
 		--tag-pattern) tag_pattern="$2"; shift 2 ;;
 		--no-tag-creation) tag_creation=false; shift ;;
 		--pages) pages=true; shift ;;
+		--private-pages) private_pages=true; shift ;;
+		--pages-homepage) pages_homepage=true; shift ;;
+		--visibility) new_visibility="$2"; shift 2 ;;
+		--yes) yes=true; shift ;;
 		--var) vars+=("$2"); shift 2 ;;
 		--secret) secrets+=("$2"); shift 2 ;;
 		--description) description="$2"; description_set=true; shift 2 ;;
@@ -200,6 +255,11 @@ fi
 case "${admin_bypass}" in
 	always | pull_request | none) ;;
 	*) echo "--admin-bypass must be always, pull_request or none" >&2; exit 2 ;;
+esac
+
+case "${new_visibility}" in
+	"" | public | private) ;;
+	*) echo "--visibility must be public or private" >&2; exit 2 ;;
 esac
 
 if [ ${#checks[@]} -eq 0 ]; then
@@ -241,6 +301,67 @@ run_api_body() {
 	fi
 }
 
+# What GitHub offers depends on the visibility and the owner's plan.
+repo_info="$(gh api "repos/${repo}" \
+	--jq '[.visibility, .owner.type, .owner.login, (.homepage // "")] | @tsv')"
+IFS=$'\t' read -r visibility owner_type owner current_homepage <<<"${repo_info}"
+plan=""
+
+if [ "${owner_type}" = "Organization" ]; then
+	plan="$(gh api "orgs/${owner}" --jq '.plan.name // empty' 2> /dev/null || true)"
+elif [ "$(gh api user --jq .login 2> /dev/null || true)" = "${owner}" ]; then
+	plan="$(gh api user --jq '.plan.name // empty' 2> /dev/null || true)"
+fi
+
+plan="${plan:-unknown}"
+
+if [ -n "${new_visibility}" ] && [ "${new_visibility}" != "${visibility}" ]; then
+	if [ "${new_visibility}" = "public" ]; then
+		consequence="Anyone will be able to read the repository, its whole history included."
+	else
+		consequence="The repository will lose its stars and watchers, and forks stay public."
+		[ "${plan}" = "free" ] && consequence+=" On the Free plan, its rulesets stop being enforced and its Pages site is unpublished."
+	fi
+
+	echo "Visibility: ${visibility} -> ${new_visibility}. ${consequence}"
+
+	if [ "${yes}" = "false" ] && [ "${dry_run}" = "false" ]; then
+		answer=""
+		read -r -p "Make ${repo} ${new_visibility}? [y/N] " answer || true
+
+		if [ "${answer}" != "y" ] && [ "${answer}" != "Y" ]; then
+			echo "Not changed; nothing applied" >&2
+			exit 1
+		fi
+	fi
+
+	run gh repo edit "${repo}" --visibility "${new_visibility}" --accept-visibility-change-consequences
+	visibility="${new_visibility}"
+elif [ -n "${new_visibility}" ]; then
+	echo "Already ${visibility}"
+fi
+
+case "${visibility}" in
+	private | internal) private=true ;;
+	*) private=false ;;
+esac
+
+paid=true
+[ "${plan}" = "free" ] && paid=false
+
+echo "Visibility: ${visibility} · owner plan: ${plan}"
+
+if [ "${plan}" = "unknown" ]; then
+	echo "Warning: couldn't read the owner's plan, so assuming a paid one; calls it doesn't cover will fail" >&2
+fi
+
+# Rulesets need a paid plan on a private repository.
+rulesets_allowed=true
+
+if [ "${private}" = "true" ] && [ "${paid}" = "false" ]; then
+	rulesets_allowed=false
+fi
+
 # The App's ID, for the rulesets' bypass lists.
 bypass_actors='[]'
 
@@ -269,7 +390,8 @@ fi
 if [ -n "${app_id}" ]; then
 	bypass_actors="$(jq -n --argjson id "${app_id}" \
 		'[{actor_id: $id, actor_type: "Integration", bypass_mode: "always"}]')"
-elif [ "${no_app}" = "false" ] && { [ "${branch_ruleset}" = "true" ] || [ "${tag_ruleset}" = "true" ]; }; then
+elif [ "${no_app}" = "false" ] && [ "${rulesets_allowed}" = "true" ] \
+	&& { [ "${branch_ruleset}" = "true" ] || [ "${tag_ruleset}" = "true" ]; }; then
 	echo "Warning: no --app-slug or --app-id, so the release App can't bypass the rulesets" >&2
 fi
 
@@ -314,6 +436,13 @@ if [ "${labels}" = "true" ]; then
 		--color "fbca04" --description "Merging bumps the minor version"
 	run gh label create "version:none" --repo "${repo}" --force \
 		--color "c5def5" --description "Merging leaves the version alone"
+fi
+
+if [ "${rulesets_allowed}" = "false" ] \
+	&& { [ "${branch_ruleset}" = "true" ] || [ "${tag_ruleset}" = "true" ]; }; then
+	echo "Rulesets: skipped; a private repository needs GitHub Pro, Team or Enterprise for them (existing ones are kept, but not enforced)"
+	branch_ruleset=false
+	tag_ruleset=false
 fi
 
 if [ "${branch_ruleset}" = "true" ]; then
@@ -389,14 +518,37 @@ if [ "${tag_ruleset}" = "true" ]; then
 	apply_ruleset "Release Tags" "${body}" "release tags"
 fi
 
+# Pages, unless a private repository would publish its docs unasked; a site
+# is public even when its repository isn't.
+pages_on=false
+
 if [ "${pages}" = "true" ]; then
-	if gh api "repos/${repo}/pages" > /dev/null 2>&1; then
+	if [ "${private}" = "true" ] && [ "${private_pages}" = "false" ]; then
+		echo "Pages: skipped; the repository is private, and its site would be public (--private-pages publishes it anyway)"
+	elif [ "${private}" = "true" ] && [ "${paid}" = "false" ]; then
+		echo "Pages: skipped; a private repository needs GitHub Pro, Team or Enterprise for it"
+	else
+		pages_on=true
+	fi
+fi
+
+if gh api "repos/${repo}/pages" > /dev/null 2>&1; then
+	pages_exists=true
+else
+	pages_exists=false
+fi
+
+if [ "${pages_on}" = "true" ]; then
+	if [ "${pages_exists}" = "true" ]; then
 		echo "Pages: building from Actions"
 		run gh api --silent -X PUT "repos/${repo}/pages" -f build_type=workflow
 	else
 		echo "Pages: enabling, building from Actions"
 		run gh api --silent -X POST "repos/${repo}/pages" -f build_type=workflow
 	fi
+elif [ "${private}" = "true" ] && [ "${pages_exists}" = "true" ] && [ "${private_pages}" = "false" ]; then
+	echo "Pages: unpublishing; the repository is private, and its site would stay public"
+	run gh api --silent -X DELETE "repos/${repo}/pages"
 fi
 
 for assignment in "${vars[@]+"${vars[@]}"}"; do
@@ -432,9 +584,17 @@ if [ "${description_set}" = "true" ]; then
 	edit_args+=(--description "${description}")
 fi
 
+pages_url="https://$(tr "[:upper:]" "[:lower:]" <<<"${owner}").github.io/${repo#*/}"
+
 if [ "${homepage_set}" = "true" ]; then
 	echo "Homepage: ${homepage}"
 	edit_args+=(--homepage "${homepage}")
+elif [ "${pages_homepage}" = "true" ] && [ "${pages_on}" = "true" ]; then
+	echo "Homepage: ${pages_url}"
+	edit_args+=(--homepage "${pages_url}")
+elif [ "${pages_homepage}" = "true" ] && [ "${current_homepage%/}" = "${pages_url}" ]; then
+	echo "Homepage: clearing ${pages_url}, which isn't published"
+	edit_args+=(--homepage "")
 fi
 
 if [ "${delete_branch}" = "true" ]; then
@@ -457,19 +617,33 @@ if [ ${#edit_args[@]} -gt 0 ]; then
 fi
 
 if [ "${security}" = "true" ]; then
-	echo "Security: Dependabot alerts and security updates, secret scanning with push protection"
+	echo "Security: Dependabot alerts and security updates"
 	run gh api --silent -X PUT "repos/${repo}/vulnerability-alerts"
 	run gh api --silent -X PUT "repos/${repo}/automated-security-fixes"
 	body="$(jq -n '{security_and_analysis: {
 		secret_scanning: {status: "enabled"},
 		secret_scanning_push_protection: {status: "enabled"}
 	}}')"
-	run_api_body "${body}" -X PATCH "repos/${repo}"
+
+	if [ "${private}" = "false" ]; then
+		echo "Security: secret scanning with push protection"
+		run_api_body "${body}" -X PATCH "repos/${repo}"
+	elif [ "${owner_type}" = "Organization" ] && [ "${paid}" = "true" ]; then
+		echo "Security: secret scanning with push protection, if the organization has GitHub Secret Protection"
+		run_api_body "${body}" -X PATCH "repos/${repo}" \
+			|| echo "Warning: secret scanning needs GitHub Secret Protection on a private repository; skipped" >&2
+	else
+		echo "Security: no secret scanning; GitHub offers it for a private repository only in an organization with GitHub Secret Protection"
+	fi
 fi
 
 if [ "${vulnerability_reporting}" = "true" ]; then
-	echo "Private vulnerability reporting"
-	run gh api --silent -X PUT "repos/${repo}/private-vulnerability-reporting"
+	if [ "${private}" = "true" ]; then
+		echo "Private vulnerability reporting: skipped; GitHub offers it for public repositories only"
+	else
+		echo "Private vulnerability reporting"
+		run gh api --silent -X PUT "repos/${repo}/private-vulnerability-reporting"
+	fi
 fi
 
 if [ "${workflow_permissions}" = "true" ]; then

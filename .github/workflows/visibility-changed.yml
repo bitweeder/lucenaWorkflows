@@ -1,0 +1,84 @@
+---
+# Lucena Workflows
+# “visibility-changed.yml”
+# Copyright © 2026 Lucena
+# All Rights Reserved
+#
+# This file is distributed under the University of Illinois Open Source
+# License. See LICENSE.md for details.
+#
+# Reusable workflow: when a repository is made public (GitHub's `public`
+# event), opens an issue saying to apply its settings again, since a public
+# repository is offered more than a private one: rulesets on the Free plan,
+# Pages, secret scanning with push protection, and private vulnerability
+# reporting. It changes no settings itself: that would need a GitHub App
+# with Administration: write, far more than the release App should hold.
+# Nothing fires when a repository is made private; run the settings script
+# by hand then, or change the visibility with it (`--visibility private`).
+# If issues are turned off, the run fails with the same text instead, so the
+# change still shows up as a failed run.
+#
+#   on:
+#     public:
+#
+#   permissions: {}
+#
+#   jobs:
+#     notice:
+#       uses: bitweeder/lucenaWorkflows/.github/workflows/visibility-changed.yml@v2
+#       permissions:
+#         issues: write
+
+name: Visibility Changed
+
+on:
+  workflow_call:
+    inputs:
+      settings-command:
+        description: "The command that applies the repository's settings, as the issue should show it"
+        type: string
+        default: tools/settings/apply.sh
+
+permissions:
+  issues: write
+
+jobs:
+  notice:
+    name: Visibility Notice
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Open Issue
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        SETTINGS_COMMAND: ${{ inputs.settings-command }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        title="Now public: apply the repository settings again"
+        body="$(cat <<BODY
+        This repository was made public, so GitHub now offers it settings a private repository doesn't get. From the repository's directory, as an administrator:
+
+        \`\`\`sh
+        ${SETTINGS_COMMAND} --dry-run
+        ${SETTINGS_COMMAND}
+        \`\`\`
+
+        Depending on the options and the owner's plan, that adds:
+        - [ ] the rulesets (a private repository on the Free plan has none in force)
+        - [ ] GitHub Pages, and the Pages URL as the website, if the project publishes docs
+        - [ ] secret scanning with push protection
+        - [ ] private vulnerability reporting, if the project asks for it
+
+        Close this issue once it's done.
+        BODY
+        )"
+
+        if [ "$(gh api "repos/${GH_REPO}" --jq .has_issues)" = "true" ]; then
+          gh issue create --title "${title}" --body "${body}"
+        else
+          echo "::error title=${title}::Issues are off, so no issue was opened. Run ${SETTINGS_COMMAND} (with --dry-run first)."
+          printf '%s\n' "## ${title}" "" "${body}" >> "${GITHUB_STEP_SUMMARY}"
+          exit 1
+        fi
