@@ -367,14 +367,17 @@ expect "actions: --no-workflow-permissions" 1 '' bash -c "$(declare -f settings)
 
 # Public and private repositories: what the visibility and the owner's plan allow.
 in_state() {
-	local state="$1"
+	local -a state
+	read -r -a state <<<"$1"
 	shift
-	env ${state} bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings \"\$@\"" settings "$@"
+	env "${state[@]}" bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings \"\$@\"" settings "$@"
 }
 lacks() {
 	local state="$1" pattern="$2"
 	shift 2
-	! in_state "${state}" "$@" 2>&1 | grep -Eq -- "${pattern}"
+	if in_state "${state}" "$@" 2>&1 | grep -Eq -- "${pattern}"; then
+		return 1
+	fi
 }
 
 expect "visibility: reported" 0 'Visibility: public · owner plan: free' settings --no-app
