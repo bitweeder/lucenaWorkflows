@@ -27,10 +27,10 @@
 	- hides symbols by default (`CMAKE_CXX_VISIBILITY_PRESET hidden`,
 	  `CMAKE_VISIBILITY_INLINES_HIDDEN`)
 	- turns off C++ module scanning (`CMAKE_CXX_SCAN_FOR_MODULES`) for the
-	  project's own targets. With it on, Ninja runs a dependency scan for every
+	  project’s own targets. With it on, Ninja runs a dependency scan for every
 	  source, and toolchains that support `import std` can build the Standard
-	  Library's module for targets that don't use it (clang-cl warns about the
-	  MSVC STL's `std.ixx` hundreds of times). Projects that use modules set it
+	  Library’s module for targets that don’t use it (clang-cl warns about the
+	  MSVC STL’s `std.ixx` hundreds of times). Projects that use modules set it
 	  back on for their targets.
 
 	`LUCENA_MSVC_FRONTEND` is a generator expression that is true for

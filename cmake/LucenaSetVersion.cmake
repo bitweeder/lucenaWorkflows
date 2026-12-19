@@ -8,8 +8,8 @@
     This file is distributed under the University of Illinois Open Source
     License. See LICENSE.md for details.
 
-	Changes a project's version and regenerates the files that carry it. Run
-	it with `cmake -P` from the project's root (or pass LUCENA_SOURCE_DIR):
+	Changes a project’s version and regenerates the files that carry it. Run
+	it with `cmake -P` from the project’s root (or pass LUCENA_SOURCE_DIR):
 
 		cmake -DLUCENA_VERSION_FILE=cmake/Version.cmake -DLUCENA_BUMP=patch \
 			-P <lucenaWorkflows>/cmake/LucenaSetVersion.cmake
@@ -23,7 +23,7 @@
 		                      directory: a `.cmake` file (see
 		                      `LucenaVersion.cmake`) or, for other projects, a
 		                      text file holding only `X.Y.Z` or `X.Y.Z.T`
-		LUCENA_SOURCE_DIR     the project's root; default: the current
+		LUCENA_SOURCE_DIR     the project’s root; default: the current
 		                      directory
 	and exactly one of:
 		LUCENA_BUMP=major|minor|patch
@@ -37,7 +37,7 @@
 	its `LUCENA_GENERATED_FILES` regenerated as a configure would. It refuses
 	a version lower than the current one. It prints, in the form
 	`$GITHUB_OUTPUT` takes:
-		version=<version>   the tweak only when it isn't 0
+		version=<version>   the tweak only when it isn’t 0
 		file=<path>         one line for each file it may change (the
 		                    version file and the generated files), relative to
 		                    the source directory, so callers can check that

@@ -22,13 +22,13 @@ inputs:
     required: false
     default: HEAD
   patterns-file:
-    description: "The repository's list of docs-only patterns"
+    description: "The repository’s list of docs-only patterns"
     required: false
     default: .github/docs-only.txt
 
 outputs:
   code:
-    description: "`true` when anything but documentation changed (or it can't tell)"
+    description: "`true` when anything but documentation changed (or it can’t tell)"
     value: ${{ steps.classify.outputs.code }}
 
 runs:

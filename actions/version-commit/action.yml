@@ -7,10 +7,10 @@
 # License. See LICENSE.md for details.
 #
 # Bumps or sets the version on a branch with `cmake/LucenaSetVersion.cmake`,
-# commits it as the App's bot, and pushes; optionally tags the result
+# commits it as the App’s bot, and pushes; optionally tags the result
 # `v<version>`. See `version-commit.sh` beside this file. Used by
 # `bump-version.yml` and `tag-release.yml`; the checkout must be of `branch`,
-# with full history, using the App's token. Needs CMake on the runner.
+# with full history, using the App’s token. Needs CMake on the runner.
 
 name: Version Commit
 description: Commit a version change, and optionally tag it, as a GitHub App
@@ -20,7 +20,7 @@ inputs:
     description: "The GitHub App installation token the checkout uses"
     required: true
   app-slug:
-    description: "The App's slug, for the commit's author"
+    description: "The App’s slug, for the commit’s author"
     required: true
   version-file:
     description: "The version file, relative to the repository root"
@@ -55,7 +55,7 @@ inputs:
 
 outputs:
   version:
-    description: "The version committed (the tweak only when it isn't 0)"
+    description: "The version committed (the tweak only when it isn’t 0)"
     value: ${{ steps.commit.outputs.version }}
   sha:
     description: "The commit the branch (and tag) points at"

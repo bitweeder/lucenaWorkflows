@@ -1,4 +1,4 @@
-#	The fixture's version; `LucenaSetVersion.cmake` rewrites these lines.
+#	The fixture’s version; `LucenaSetVersion.cmake` rewrites these lines.
 
 set (PROJECT_VERSION_MAJOR 1)
 set (PROJECT_VERSION_MINOR 0)

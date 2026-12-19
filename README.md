@@ -6,28 +6,28 @@ New projects start from the Copier template [lucenaRepoT](https://github.com/bit
 
 These GitHub modules are Claude-generated. The package is still being evaluated, and is very likely not ready for general use.
 
-## What's here
+## What’s here
 
 ### Reusable workflows (`.github/workflows/`)
 
 | Workflow | Does | Caller grants |
 |---|---|---|
-| `cmake-matrix.yml` | Configures, builds and tests a CMake project on macOS (Xcode), Ubuntu (GCC), Windows (MSVC) and Windows (clang-cl), each with the newest released toolchain on the newest runner image. Optionally builds extra targets, checks that configuring leaves tracked files alone, checks a release tag against the project's version, and packs and checks packages. | `contents: read` |
+| `cmake-matrix.yml` | Configures, builds and tests a CMake project on macOS (Xcode), Ubuntu (GCC), Windows (MSVC) and Windows (clang-cl), each with the newest released toolchain on the newest runner image. Optionally builds extra targets, checks that configuring leaves tracked files alone, checks a release tag against the project’s version, and packs and checks packages. | `contents: read` |
 | `changes.yml` | Decides whether a push changes anything but documentation (`.github/docs-only.txt`), and defers a merge that `bump-version.yml` will bump to the bump commit. Outputs `code` and `deferred`. | `contents: read`, `pull-requests: read` |
-| `bump-version.yml` | On a push to the main branch that merged a pull request (or by hand), bumps the patch version (or major, minor, or none by label `version:major`, `version:minor`, `version:none`), regenerates the files that carry it, and pushes, as a GitHub App. Docs-only merges aren't bumped. | `contents: read`, `pull-requests: read` |
-| `tag-release.yml` | Run by hand: sets the version (or keeps it), commits, and tags `v<version>`, as a GitHub App, which starts the caller's tag CI. | nothing |
-| `draft-release.yml` | On a tag, creates a draft release holding the run's `package-*` artifacts. | `contents: write` |
+| `bump-version.yml` | On a push to the main branch that merged a pull request (or by hand), bumps the patch version (or major, minor, or none by label `version:major`, `version:minor`, `version:none`), regenerates the files that carry it, and pushes, as a GitHub App. Docs-only merges aren’t bumped. | `contents: read`, `pull-requests: read` |
+| `tag-release.yml` | Run by hand: sets the version (or keeps it), commits, and tags `v<version>`, as a GitHub App, which starts the caller’s tag CI. | nothing |
+| `draft-release.yml` | On a tag, creates a draft release holding the run’s `package-*` artifacts. | `contents: write` |
 | `doxygen-pages.yml` | Builds Doxygen docs with a pinned Doxygen and publishes them to GitHub Pages; when the repository has no Pages site (usually a private one), only uploads them as an artifact. | `contents: read`, `pages: write`, `id-token: write` |
 | `visibility-changed.yml` | Called `on: public`: when the repository is made public, opens an issue saying to apply its settings again (see [Changing visibility](#changing-visibility)). | `issues: write` |
 
-Each file's header documents its inputs and shows a caller. A workflow can't hold more permissions than its caller grants, so callers grant at least the column above.
+Each file’s header documents its inputs and shows a caller. A workflow can’t hold more permissions than its caller grants, so callers grant at least the column above.
 
 ### Composite actions (`actions/`)
 
-- `ci-result`: the body of the `CI Result` job, the one check to require. It passes when every needed job succeeded or was skipped as docs-only, and fails otherwise. The job itself has to be in the caller, since it must `need` the caller's jobs.
+- `ci-result`: the body of the `CI Result` job, the one check to require. It passes when every needed job succeeded or was skipped as docs-only, and fails otherwise. The job itself has to be in the caller, since it must `need` the caller’s jobs.
 - `docs-only`: classifies a range of commits (used by `changes.yml` and `bump-version.yml`).
 - `merged-pr`: finds the pull request a push to the main branch merged, through the API (used by `changes.yml` and `bump-version.yml`, so they agree).
-- `version-commit`: bumps or sets the version, commits, optionally tags, and pushes, as the App's bot (used by `bump-version.yml` and `tag-release.yml`).
+- `version-commit`: bumps or sets the version, commits, optionally tags, and pushes, as the App’s bot (used by `bump-version.yml` and `tag-release.yml`).
 - `select-toolchain`: picks the newest released compiler on the runner (used by `cmake-matrix.yml` and `doxygen-pages.yml`).
 
 ### CMake modules (`cmake/`)
@@ -38,12 +38,12 @@ Each file's header documents its inputs and shows a caller. A workflow can't hol
 | `LucenaVersion` | `lucena_generate_files()`: writes version-carrying files (e.g. a version header) into the source tree from templates; `lucena_version_string()`. |
 | `LucenaSetVersion` | A `cmake -P` script that shows, bumps or sets the version in a `.cmake` or plain `VERSION` file and regenerates those files. |
 | `LucenaFormat` | `lucena_add_format_targets()`: `format` and `format-dry` with clang-format. |
-| `LucenaGoogleTest` | `lucena_fetch_googletest()`: GoogleTest set up so it never reaches the package, and so MSVC-style front ends don't get two `/std:` flags. |
+| `LucenaGoogleTest` | `lucena_fetch_googletest()`: GoogleTest set up so it never reaches the package, and so MSVC-style front ends don’t get two `/std:` flags. |
 | `LucenaPackage` | `lucena_install_package()`: install rules, CMake package files and CPack for header-only libraries, compiled libraries and applications. |
-| `LucenaInstallTest` | `lucena_add_install_test()`: installs the build tree, checks nothing strays outside the package's directories, and builds a `find_package` consumer against it. |
-| `LucenaTargetPlatform` | `lucena_target_platform()`: `<PREFIX>_TARGET_OS_*` and `<PREFIX>_PACKAGING_API` definitions, applied in the consumer's configure for platform-independent packages. |
+| `LucenaInstallTest` | `lucena_add_install_test()`: installs the build tree, checks nothing strays outside the package’s directories, and builds a `find_package` consumer against it. |
+| `LucenaTargetPlatform` | `lucena_target_platform()`: `<PREFIX>_TARGET_OS_*` and `<PREFIX>_PACKAGING_API` definitions, applied in the consumer’s configure for platform-independent packages. |
 
-Each module's header documents its functions. A project fetches them like this (lucenaRepoT writes it as `cmake/LucenaBootstrap.cmake`):
+Each module’s header documents its functions. A project fetches them like this (lucenaRepoT writes it as `cmake/LucenaBootstrap.cmake`):
 
 ```cmake
 include (FetchContent)
@@ -61,7 +61,7 @@ This repository has no top-level `CMakeLists.txt`, so `FetchContent_MakeAvailabl
 
 ### Settings (`tools/settings/`)
 
-Branch rulesets, labels, Pages, variables and secrets aren't files, so `apply-settings.sh` applies them with `gh`. Run it by hand from the repository's directory as an administrator; `--dry-run` prints every call first, and running it again is harmless. A typical run:
+Branch rulesets, labels, Pages, variables and secrets aren’t files, so `apply-settings.sh` applies them with `gh`. Run it by hand from the repository’s directory as an administrator; `--dry-run` prints every call first, and running it again is harmless. A typical run:
 
 ```sh
 tools/settings/apply-settings.sh --app-slug <release-app> --pages \
@@ -70,9 +70,9 @@ tools/settings/apply-settings.sh --app-slug <release-app> --pages \
 ```
 
 It creates the `version:*` labels and three rulesets, the layout lucenaBAL started with:
-- **Merge Hygiene** (default branch): signed commits; `CI Result`, accepted only from GitHub Actions; and a pull request with one approval. The check isn't required to be up to date with the branch, because every merge is followed by a version bump commit, which would otherwise make every other open pull request stale. The release App bypasses it, since its bump and release commits are pushed directly and unsigned. Admins bypass it too, since a sole maintainer can't approve their own pull request.
-- **No force pushes or deletions** (default branch): with no bypass at all, so not even the App or an admin can rewrite `main`. That's why it's separate.
-- **Release Tags** (`v*`): tags can't be moved or deleted, and only the App and admins can create them.
+- **Merge Hygiene** (default branch): signed commits; `CI Result`, accepted only from GitHub Actions; and a pull request with one approval. The check isn’t required to be up to date with the branch, because every merge is followed by a version bump commit, which would otherwise make every other open pull request stale. The release App bypasses it, since its bump and release commits are pushed directly and unsigned. Admins bypass it too, since a sole maintainer can’t approve their own pull request.
+- **No force pushes or deletions** (default branch): with no bypass at all, so not even the App or an admin can rewrite `main`. That’s why it’s separate.
+- **Release Tags** (`v*`): tags can’t be moved or deleted, and only the App and admins can create them.
 
 Options adjust it (`--approvals`, `--no-pull-request`, `--no-signatures`, `--no-tag-creation`, `--no-app`), and each ruleset is updated in place.
 
@@ -80,25 +80,25 @@ It also sets the repository settings every Lucena project shares (since v2), eac
 - head branches are deleted once merged (`--no-delete-branch-on-merge`)
 - no wiki or Projects (`--wiki`, `--projects`)
 - Dependabot alerts and security updates, and secret scanning with push protection (`--no-security`)
-- `GITHUB_TOKEN` is read-only by default, and Actions can't approve pull requests (`--no-workflow-permissions`). Every workflow here, and every caller lucenaRepoT writes, states the permissions it needs.
+- `GITHUB_TOKEN` is read-only by default, and Actions can’t approve pull requests (`--no-workflow-permissions`). Every workflow here, and every caller lucenaRepoT writes, states the permissions it needs.
 
-`--description` and `--homepage` set the repository's About box (`--pages-homepage` uses the Pages URL while the site is published), and `--vulnerability-reporting` turns on private vulnerability reporting.
+`--description` and `--homepage` set the repository’s About box (`--pages-homepage` uses the Pages URL while the site is published), and `--vulnerability-reporting` turns on private vulnerability reporting.
 
 #### Public and private repositories
 
-GitHub offers less to a private repository, and how much less depends on the owner's plan. The script reads both (the plan from `gh api user` or `gh api orgs/<owner>`; `unknown` if it can't see it) and applies only what's offered, saying what it skips; an `internal` repository counts as private. An unknown plan is treated as paid, with a warning, so a call the plan doesn't cover fails visibly.
+GitHub offers less to a private repository, and how much less depends on the owner’s plan. The script reads both (the plan from `gh api user` or `gh api orgs/<owner>`; `unknown` if it can’t see it) and applies only what’s offered, saying what it skips; an `internal` repository counts as private. An unknown plan is treated as paid, with a warning, so a call the plan doesn’t cover fails visibly.
 
 | Setting | Public | Private, Free plan | Private, Pro, Team or Enterprise |
 |---|---|---|---|
-| Rulesets | yes | skipped: GitHub doesn't enforce them | yes |
+| Rulesets | yes | skipped: GitHub doesn’t enforce them | yes |
 | Pages (`--pages`) | yes | skipped | only with `--private-pages`; the site is **public** all the same |
 | Secret scanning, push protection | yes | skipped | personal accounts: skipped; organizations: tried, needs GitHub Secret Protection |
 | Private vulnerability reporting | yes | skipped | skipped |
 | Labels, Dependabot, branch deletion, wiki and Projects, token permissions, variables, secrets | yes | yes | yes |
 
-So a private repository's docs are still built in CI (`doxygen-pages.yml` uploads them as an artifact and deploys only when a Pages site exists) but aren't published unless `--private-pages` says so, since a Pages site is public even when its repository isn't. Private sites need an organization on GitHub Enterprise Cloud.
+So a private repository’s docs are still built in CI (`doxygen-pages.yml` uploads them as an artifact and deploys only when a Pages site exists) but aren’t published unless `--private-pages` says so, since a Pages site is public even when its repository isn’t. Private sites need an organization on GitHub Enterprise Cloud.
 
-A private lucenaWorkflows also has to let the owner's other repositories use its workflows (Settings → Actions → Access); see below.
+A private lucenaWorkflows also has to let the owner’s other repositories use its workflows (Settings → Actions → Access); see below.
 
 #### Changing visibility
 
@@ -106,23 +106,23 @@ Run the settings script again after making a repository public or private; it co
 - **Private → public:** it adds whatever the new visibility allows: the rulesets (on Free), Pages, secret scanning with push protection, and vulnerability reporting when asked for.
 - **Public → private:** it unpublishes the Pages site, whose docs would otherwise stay public (unless `--private-pages`), and clears a `--pages-homepage` website. GitHub turns off secret scanning and vulnerability reporting by itself, and on Free stops enforcing the rulesets, which it keeps.
 
-`--visibility public|private` makes the change and applies the rest in one run, e.g. `tools/settings/apply.sh --visibility public`. It asks first (`--yes` skips the question): going public publishes the whole history, and going private loses the repository's stars and watchers. A dry run prints the change and plans the rest as if it were made.
+`--visibility public|private` makes the change and applies the rest in one run, e.g. `tools/settings/apply.sh --visibility public`. It asks first (`--yes` skips the question): going public publishes the whole history, and going private loses the repository’s stars and watchers. A dry run prints the change and plans the rest as if it were made.
 
 GitHub fires a `public` event when a repository is made public, so a caller of `visibility-changed.yml` opens an issue saying to run the settings script. Nothing fires when a repository is made private. Neither direction applies settings automatically: a workflow would need a GitHub App with Administration: write, far more than the release App (Contents only) should hold.
 
 These steps stay manual:
-- **The release App.** Create a GitHub App with Repository permissions → Contents: Read and write, and no webhook. Install it on each repository, or once on all of them, and store its client ID and a private key as each repository's secrets. Personal accounts have no organization secrets, so callers pass them to `bump-version.yml` and `tag-release.yml` explicitly. `secrets: inherit` only works within an organization.
-- **Classic branch protection.** Remove any that duplicates the rulesets: classic protection can't let an App bypass required checks.
+- **The release App.** Create a GitHub App with Repository permissions → Contents: Read and write, and no webhook. Install it on each repository, or once on all of them, and store its client ID and a private key as each repository’s secrets. Personal accounts have no organization secrets, so callers pass them to `bump-version.yml` and `tag-release.yml` explicitly. `secrets: inherit` only works within an organization.
+- **Classic branch protection.** Remove any that duplicates the rulesets: classic protection can’t let an App bypass required checks.
 - **Actions access.** While this repository is private, other repositories can use its workflows only if its Settings → Actions → Access allows repositories owned by the user. `tools/settings/self.sh` sets that.
-- **No SHA-pinning requirement.** Leave "Require actions to be pinned to a full-length commit SHA" off in Settings → Actions → General, here and in every repository that calls these workflows. The reusable workflows call this repository's actions at `v2`, and a commit can't pin itself to its own SHA. The policy is enforced in the repository where the run happens, which for a caller's run is the caller's. Every third-party action is pinned to a SHA by convention instead.
+- **No SHA-pinning requirement.** Leave “Require actions to be pinned to a full-length commit SHA” off in Settings → Actions → General, here and in every repository that calls these workflows. The reusable workflows call this repository’s actions at `v2`, and a commit can’t pin itself to its own SHA. The policy is enforced in the repository where the run happens, which for a caller’s run is the caller’s. Every third-party action is pinned to a SHA by convention instead.
 
 ## Versioning
 
 Releases are tagged `vX.Y.Z` by `tools/release.sh`, which also moves the major tag `vX` that consumers pin. Inside a major version, a caller never needs to change: inputs are only added, with defaults that keep the old behaviour. Anything else starts a new major version.
 
-The reusable workflows call this repository's actions at `@v2`, because a reusable workflow can't name the ref it was called at. So `v2` must exist before any workflow here can run, `Self Test` included. To bootstrap a new repository: push `main`, run `tools/release.sh 2.0.0`, then rerun `Self Test`. A new major version must update those `@v2` references in the same release, and is bootstrapped the same way: its `Self Test` can't pass until its major tag exists.
+The reusable workflows call this repository’s actions at `@v2`, because a reusable workflow can’t name the ref it was called at. So `v2` must exist before any workflow here can run, `Self Test` included. To bootstrap a new repository: push `main`, run `tools/release.sh 2.0.0`, then rerun `Self Test`. A new major version must update those `@v2` references in the same release, and is bootstrapped the same way: its `Self Test` can’t pass until its major tag exists.
 
-**v1 → v2:** `apply-settings.sh` now applies the shared repository settings above by default; v1 changed them only when asked. Nothing else changed. To move, a caller changes `@v1` to `@v2` in its workflows and `GIT_TAG v1` to `GIT_TAG v2` (or its bootstrap's equivalent), and its settings script's default ref; projects made from lucenaRepoT get all of that from `copier update`. `v1` stays where it is.
+**v1 → v2:** `apply-settings.sh` now applies the shared repository settings above by default; v1 changed them only when asked. Nothing else changed. To move, a caller changes `@v1` to `@v2` in its workflows and `GIT_TAG v1` to `GIT_TAG v2` (or its bootstrap’s equivalent), and its settings script’s default ref; projects made from lucenaRepoT get all of that from `copier update`. `v1` stays where it is.
 
 ## Developing
 

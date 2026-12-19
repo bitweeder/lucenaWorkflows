@@ -19,11 +19,11 @@
 #   - actions/version-commit/version-commit.sh: bumps, set versions, tags,
 #     dry runs and refusals, against a local bare remote
 #   - actions/merged-pr/merged-pr.sh, against a stub `gh`
-#   - bump-version.yml's Choose Bump step for each event (`run-step.py`)
-#   - tools/settings/apply-settings.sh's App options and repository settings, as dry runs
+#   - bump-version.yml’s Choose Bump step for each event (`run-step.py`)
+#   - tools/settings/apply-settings.sh’s App options and repository settings, as dry runs
 # With `--fixture`, it also configures, builds, tests and packs
 # `tests/fixture` as a header-only and as a compiled library, and runs
-# `cmake-matrix.yml`'s own steps on it (`run-matrix-steps.py`; GoogleTest is
+# `cmake-matrix.yml`’s own steps on it (`run-matrix-steps.py`; GoogleTest is
 # fetched unless FETCHCONTENT_SOURCE_DIR_GOOGLETEST points at a copy).
 # `.github/workflows/self-test.yml` runs it with `--fixture`.
 
@@ -229,11 +229,11 @@ expect "merged-pr: bot push" 0 '^found=false$' merged_pr SHA="${merge_sha}" 'ACT
 expect "merged-pr: bot push asks nothing" 0 '^0$' calls
 expect "merged-pr: short SHA refused" 1 'full commit SHA' merged_pr SHA=1111 ACTOR=someone STUB_PULLS="${pulls}"
 
-#	bump-version.yml's Choose Bump step for each kind of event, and changes.yml's
+#	bump-version.yml’s Choose Bump step for each kind of event, and changes.yml’s
 #	deferral
 
 if python3 -c 'import yaml' 2> /dev/null; then
-	# GitHub sets every variable in a step's `env:`, empty if need be.
+	# GitHub sets every variable in a step’s `env:`, empty if need be.
 	choose() {
 		env -i PATH="${PATH}" HOME="${HOME}" EVENT= REQUESTED= PR_FOUND= PR_NUMBER= \
 			PR_LABELS= BEFORE= SHA= PRT_MERGED= PRT_NUMBER= PRT_LABELS= PRT_BASE= PRT_HEAD= "$@" \
@@ -316,7 +316,7 @@ ruleset_json() {
 
 hygiene() { ruleset_json "$@" | jq -c '.[] | select(.name == "Merge Hygiene")'; }
 
-# The named ruleset's bypass list.
+# The named ruleset’s bypass list.
 bypass_of() {
 	local name="$1"
 	shift
@@ -365,7 +365,7 @@ expect "actions: read-only token" 0 '"default_workflow_permissions": "read"' set
 expect "actions: can't approve" 0 '"can_approve_pull_request_reviews": false' settings --no-app
 expect "actions: --no-workflow-permissions" 1 '' bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings --no-app --no-workflow-permissions | grep actions/permissions"
 
-# Public and private repositories: what the visibility and the owner's plan allow.
+# Public and private repositories: what the visibility and the owner’s plan allow.
 in_state() {
 	local -a stub_env
 	read -r -a stub_env <<<"$1"
@@ -421,7 +421,7 @@ if [ "${1:-}" = "--fixture" ]; then
 	fi
 
 	# What configuring may not change: compared before and after, so local
-	# edits to the fixture don't count.
+	# edits to the fixture don’t count.
 	tree_before="$(git -C "${root}" diff HEAD -- tests/fixture; git -C "${root}" status --porcelain --untracked-files=no -- tests/fixture)"
 
 	for kind in HEADER_ONLY LIBRARY; do
@@ -434,7 +434,7 @@ if [ "${1:-}" = "--fixture" ]; then
 		expect "fixture ${kind}: pack" 0 'generated' bash -c "cd '${build}' && cpack -C Release"
 	done
 
-	# The matrix workflow's own `cmake -P` steps, as a Linux entry runs them.
+	# The matrix workflow’s own `cmake -P` steps, as a Linux entry runs them.
 	if python3 -c 'import yaml' 2> /dev/null; then
 		steps_ws="${work}/matrix-steps"
 		mkdir -p "${steps_ws}"

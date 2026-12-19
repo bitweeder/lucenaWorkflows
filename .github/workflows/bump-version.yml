@@ -7,22 +7,22 @@
 # This file is distributed under the University of Illinois Open Source
 # License. See LICENSE.md for details.
 #
-# Reusable workflow: bumps the project's version when a pull request is
+# Reusable workflow: bumps the project’s version when a pull request is
 # merged into the main branch, and commits it with the regenerated files that
 # carry it (see `cmake/LucenaSetVersion.cmake`). The patch number goes up
 # unless the pull request has one of these labels:
 #   version:major   bump the major version
 #   version:minor   bump the minor version
 #   version:none    leave the version alone
-# A merge that changes only documentation (the repository's
+# A merge that changes only documentation (the repository’s
 # `.github/docs-only.txt`) leaves the version alone too. Releases set their
 # version through `tag-release.yml` instead.
 #
 # The caller runs on pushes to the main branch. A push that merged a pull
 # request (found through the API by `actions/merged-pr`, as `changes.yml`
-# does) is bumped by that pull request's labels. Every other push is left
-# alone: direct pushes, and the App's own bump and release commits, so they
-# don't bump again. The caller can also offer a manual bump
+# does) is bumped by that pull request’s labels. Every other push is left
+# alone: direct pushes, and the App’s own bump and release commits, so they
+# don’t bump again. The caller can also offer a manual bump
 # (`workflow_dispatch` with a `bump` input), for a merge whose bump failed or
 # was missed. It reads nothing from a pull request but its number and labels,
 # and checks out the main branch only.
@@ -59,9 +59,9 @@
 # allows it, and it runs with write access even for pull requests from forks.
 #
 # It pushes with a GitHub App token: the App needs Contents read and write on
-# the repository and must be allowed to bypass the main branch's ruleset. Its
-# pushes also start the caller's CI, unlike `GITHUB_TOKEN`’s. Give the caller
-# and `tag-release.yml`'s caller the same concurrency group, queued rather
+# the repository and must be allowed to bypass the main branch’s ruleset. Its
+# pushes also start the caller’s CI, unlike `GITHUB_TOKEN`’s. Give the caller
+# and `tag-release.yml`’s caller the same concurrency group, queued rather
 # than cancelled, so only one changes the version at a time and back-to-back
 # merges each get their bump.
 
@@ -79,7 +79,7 @@ on:
         type: string
         default: main
       patterns-file:
-        description: "The repository's list of docs-only patterns"
+        description: "The repository’s list of docs-only patterns"
         type: string
         default: .github/docs-only.txt
       bump:

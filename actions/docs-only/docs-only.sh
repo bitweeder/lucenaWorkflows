@@ -17,7 +17,7 @@
 #
 # The patterns come from <patterns-file> (default `.github/docs-only.txt`) as
 # read at <head>, one per line; blank lines and lines starting with `#` are
-# skipped. They're shell patterns matched against the whole path, as in a
+# skipped. They’re shell patterns matched against the whole path, as in a
 # `case` statement, so `*` also matches `/`: `*.md` is every Markdown file,
 # and `docs/*` everything under `docs/`. Without the file, the defaults below
 # apply. Keep the list conservative: anything not listed counts as code.

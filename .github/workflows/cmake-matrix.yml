@@ -11,7 +11,7 @@
 # of platforms, optionally builds extra targets, and optionally packs the
 # install tree with `cpack`, checks the package with a `find_package`
 # consumer, and uploads it as an artifact (`package-<id>`) for
-# `draft-release.yml`. Call it from the project's own workflows:
+# `draft-release.yml`. Call it from the project’s own workflows:
 #
 #   build:
 #     uses: bitweeder/lucenaWorkflows/.github/workflows/cmake-matrix.yml@v2
@@ -20,14 +20,14 @@
 #         -DFOO_BUILD_EXTRA_TESTS=ON
 #
 # Entries (the `entries` input) are either a JSON array of entry objects or a
-# comma-separated list of the default entries' ids or aliases; empty means
+# comma-separated list of the default entries’ ids or aliases; empty means
 # every default entry:
 #   id                         alias     runner
 #   macOS-AppleClang-libcpp    macos     macOS, newest released Xcode
 #   linux64-gcc-libstdcpp      linux     Ubuntu, newest versioned GCC
 #   win64-msvc-microsoft       msvc      Windows, MSVC, Ninja
 #   win64-clangcl-microsoft    clang-cl  Windows, clang-cl with the MSVC STL, Ninja
-# An entry object has `id` (artifact names), `name` (the check's name), `os`
+# An entry object has `id` (artifact names), `name` (the check’s name), `os`
 # (the runner), and optionally `build_type` (default Release), `generator`,
 # `compiler` (`clang-cl` on Windows), `environment_script` (relative to the
 # Visual Studio installation; set it on Windows) and `experimental`
@@ -38,8 +38,8 @@
 # separate MSBuild project build that costs seconds. Configure saves the
 # environment (`environment_script_output.txt`), and every later step that
 # compiles or runs `ctest` replays it. The replay resets every variable the
-# dump holds, the steps' own inputs included, and cuts a multi-line value to
-# its first line; so each step reads its inputs into CMake variables first. Tool versions aren't pinned: each
+# dump holds, the steps’ own inputs included, and cuts a multi-line value to
+# its first line; so each step reads its inputs into CMake variables first. Tool versions aren’t pinned: each
 # runner is the newest LTS (or equivalent) image, and the newest released
 # toolchain on it is chosen (see `actions/select-toolchain`).
 #
@@ -56,7 +56,7 @@ on:
         type: string
         default: ""
       source-dir:
-        description: "The project's source directory, relative to the repository root"
+        description: "The project’s source directory, relative to the repository root"
         type: string
         default: "."
       configure-args:
@@ -88,7 +88,7 @@ on:
         type: string
         default: ""
       consumer-executable:
-        description: "The consumer's executable, run after it's built"
+        description: "The consumer’s executable, run after it’s built"
         type: string
         default: ""
       consumer-args:
@@ -288,7 +288,7 @@ jobs:
         endif()
 
     # Configure regenerates tracked files (such as a version header) from
-    # their sources; a difference means the commit's copies are stale. Not on
+    # their sources; a difference means the commit’s copies are stale. Not on
     # Windows, whose checkout converts line endings.
     - name: Check Tree
       if: inputs.check-tree && runner.os != 'Windows'
@@ -415,7 +415,7 @@ jobs:
         name: test-log-${{ matrix.config.id }}
         path: build/Testing/Temporary/LastTest*.log
 
-    # Targets kept out of the default build, so a failure in one can't stop
+    # Targets kept out of the default build, so a failure in one can’t stop
     # the tests from being built and run; keep going after errors so every
     # failure is listed.
     - name: Extra Targets
@@ -539,9 +539,9 @@ jobs:
         file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION unpacked)
         get_filename_component(prefix "unpacked/${CPACK_PACKAGE_FILE_NAME}" ABSOLUTE)
 
-        # The same generator and C++ compiler (clang-cl isn't on `PATH`). Not
+        # The same generator and C++ compiler (clang-cl isn’t on `PATH`). Not
         # the C compiler: a dependency such as GoogleTest may have enabled C
-        # in the build, but a C++ consumer would warn that it's unused.
+        # in the build, but a C++ consumer would warn that it’s unused.
         load_cache(build READ_WITH_PREFIX "" CMAKE_GENERATOR CMAKE_CXX_COMPILER)
 
         set(consumer_args)
@@ -586,7 +586,7 @@ jobs:
         endif()
 
         # Its own result variable: `find_program` does nothing when the
-        # variable it's given is already set.
+        # variable it’s given is already set.
         find_program(
           consumer_path
           NAMES "${consumer_exe}"

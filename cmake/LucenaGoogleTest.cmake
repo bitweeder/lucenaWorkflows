@@ -11,24 +11,24 @@
 	lucena_fetch_googletest ([VERSION <tag>])
 
 	Fetches GoogleTest (default `v1.18.0`) with FetchContent, makes it
-	available, and includes CMake's `GoogleTest` module, for
+	available, and includes CMake’s `GoogleTest` module, for
 	`gtest_discover_tests`. `googletest_SOURCE_DIR` and `googletest_BINARY_DIR`
-	are set in the caller's scope, as `FetchContent_MakeAvailable` would. It
+	are set in the caller’s scope, as `FetchContent_MakeAvailable` would. It
 	sets up GoogleTest the way a project that installs and packages its own
 	targets needs:
 	- `INSTALL_GTEST` is off, so `cmake --install`, and so the package, never
 	  picks up GoogleTest
 	- `gtest_force_shared_crt` is on, so GoogleTest uses the same Windows
 	  runtime as the project
-	- with MSVC-style front ends (MSVC and clang-cl), GoogleTest's targets
-	  don't pass their `cxx_std_17` on to their users. CMake would turn it into
-	  `/std:c++17`, which can't be merged with a `/std:c++latest` from another
+	- with MSVC-style front ends (MSVC and clang-cl), GoogleTest’s targets
+	  don’t pass their `cxx_std_17` on to their users. CMake would turn it into
+	  `/std:c++17`, which can’t be merged with a `/std:c++latest` from another
 	  interface, so a test would get both (warning D9025). Each test target
 	  chooses its own mode anyway; GoogleTest itself still builds at C++17.
 
-	GoogleTest's own CMake gives MSVC-style compilers `-W4 -WX`, so a new
-	compiler warning in its sources fails the build; that's why the default is
-	pinned. v1.17.0 tripped clang-cl 22's `-Wcharacter-conversion`.
+	GoogleTest’s own CMake gives MSVC-style compilers `-W4 -WX`, so a new
+	compiler warning in its sources fails the build; that’s why the default is
+	pinned. v1.17.0 tripped clang-cl 22’s `-Wcharacter-conversion`.
 
 #]]
 
@@ -55,8 +55,8 @@ function (lucena_fetch_googletest)
 
 	FetchContent_MakeAvailable (googletest)
 
-	#	FetchContent sets these in the calling scope, which is this function's;
-	#	pass them on, since callers use them (e.g. for GoogleTest's include
+	#	FetchContent sets these in the calling scope, which is this function’s;
+	#	pass them on, since callers use them (e.g. for GoogleTest’s include
 	#	directory in `try_compile`).
 	foreach (LUCENA_var IN ITEMS googletest_SOURCE_DIR googletest_BINARY_DIR googletest_POPULATED)
 		set (${LUCENA_var} "${${LUCENA_var}}" PARENT_SCOPE)

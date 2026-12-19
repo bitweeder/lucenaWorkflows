@@ -98,7 +98,7 @@ for attempt in $(seq 1 "${ATTEMPTS}"); do
 	fi
 
 	if [ "${TAG}" = "true" ]; then
-		# The remote doesn't have it (checked above), so a local one is stale,
+		# The remote doesn’t have it (checked above), so a local one is stale,
 		# e.g. from a dry run.
 		git tag -d "${tag}" > /dev/null 2>&1 || true
 		git tag -a "${tag}" -m "${GITHUB_REPOSITORY##*/} ${version}"

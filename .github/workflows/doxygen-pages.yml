@@ -7,12 +7,12 @@
 # This file is distributed under the University of Illinois Open Source
 # License. See LICENSE.md for details.
 #
-# Reusable workflow: builds a CMake project's Doxygen docs with the newest GCC
+# Reusable workflow: builds a CMake project’s Doxygen docs with the newest GCC
 # on the image and a pinned Doxygen release (checked against its SHA-256),
-# then publishes them with GitHub's own Pages actions. The repository's Pages
-# source (Settings → Pages → Build and deployment) must be "GitHub Actions";
+# then publishes them with GitHub’s own Pages actions. The repository’s Pages
+# source (Settings → Pages → Build and deployment) must be “GitHub Actions”;
 # `tools/settings/apply-settings.sh --pages` sets it. When the repository has
-# no Pages site (a private repository's, unless `--private-pages`), the docs
+# no Pages site (a private repository’s, unless `--private-pages`), the docs
 # are built and uploaded as the `github-pages` artifact but not deployed, and
 # the run says so instead of failing. The caller chooses when
 # to run, typically pushes to the main branch that touch what the docs are
@@ -58,7 +58,7 @@ on:
         type: string
         default: "1.17.0"
       doxygen-sha256:
-        description: "The SHA-256 of that release's Linux binary archive"
+        description: "The SHA-256 of that release’s Linux binary archive"
         type: string
         default: "75419ef4f446fc1c24ef12514b574e66e898ee6f527c6ae2ad84f91a905823c2"
 
