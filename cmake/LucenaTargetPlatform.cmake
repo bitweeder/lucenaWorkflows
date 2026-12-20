@@ -11,7 +11,7 @@
 	lucena_target_platform (<target> <BUILD_INTERFACE|PLAIN> PREFIX <prefix>)
 
 	Adds interface definitions naming the target platform, from the
-	configuring project's `CMAKE_SYSTEM_NAME` and `CMAKE_OSX_SYSROOT`:
+	configuring project’s `CMAKE_SYSTEM_NAME` and `CMAKE_OSX_SYSROOT`:
 
 		<prefix>_PACKAGING_API   "macOS", "iOS", "tvOS", "watchOS",
 		                         "visionOS", "WinAPI" or "X11"
@@ -22,12 +22,12 @@
 	`_PACKAGING_API` keeps the real name. A simulator build is recognized from
 	the sysroot (e.g. `-DCMAKE_OSX_SYSROOT=iphonesimulator`). With the Xcode
 	generator, choose the sysroot when configuring: switching SDKs inside Xcode
-	afterwards can't change these definitions. Other systems are an error.
+	afterwards can’t change these definitions. Other systems are an error.
 
-	A package that's the same for every platform (a header-only library) can't
+	A package that’s the same for every platform (a header-only library) can’t
 	bake these into its exported target. Install this file with the package,
-	and have the package's config file call this function on the imported
-	target with `PLAIN`, in the consumer's own configure; in the build tree,
+	and have the package’s config file call this function on the imported
+	target with `PLAIN`, in the consumer’s own configure; in the build tree,
 	call it with `BUILD_INTERFACE`, which keeps the definitions out of the
 	export (and, for a compiled library, also applies them to its own
 	sources). `lucena_install_package(PLATFORM_PREFIX)` does both.
@@ -77,7 +77,7 @@ function (lucena_target_platform LUCENA_target LUCENA_wrap)
 		message (FATAL_ERROR "lucena_target_platform: the second argument must be BUILD_INTERFACE or PLAIN")
 	endif()
 
-	#	A compiled library's own sources need them too; imported and interface
+	#	A compiled library’s own sources need them too; imported and interface
 	#	targets only pass them on.
 	get_target_property (LUCENA_type ${LUCENA_target} TYPE)
 

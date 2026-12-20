@@ -9,16 +9,16 @@
 #
 # Reusable workflow: cuts a release. With a version, it sets the main branch
 # to that version (the version file and the files generated from it) and
-# commits it; without one, it releases the main branch's current version.
+# commits it; without one, it releases the main branch’s current version.
 # Either way it then tags that commit `v<version>` and pushes the tag, which
-# starts the caller's tag CI (the matrix, the packages and
-# `draft-release.yml`'s draft, which the maintainer reviews and publishes).
+# starts the caller’s tag CI (the matrix, the packages and
+# `draft-release.yml`’s draft, which the maintainer reviews and publishes).
 #
 #   on:
 #     workflow_dispatch:
 #       inputs:
 #         version:
-#           description: "Version to release, X.Y.Z or X.Y.Z.T; empty releases main's current version"
+#           description: "Version to release, X.Y.Z or X.Y.Z.T; empty releases main’s current version"
 #           type: string
 #           default: ""
 #         dry_run:
@@ -44,7 +44,7 @@
 # carry a version commit made after it. A tag pushed by hand still works if it
 # matches the version in the source; `cmake-matrix.yml` fails it otherwise.
 # It pushes with a GitHub App token, because the main branch is protected,
-# and because a tag pushed with `GITHUB_TOKEN` wouldn’t start the caller's CI.
+# and because a tag pushed with `GITHUB_TOKEN` wouldn’t start the caller’s CI.
 
 name: Tag Release
 

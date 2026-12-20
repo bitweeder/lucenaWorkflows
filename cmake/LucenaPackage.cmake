@@ -32,11 +32,11 @@
 	KIND
 		HEADER_ONLY: interface targets. The package is the same for every
 		platform: its version file is architecture independent, and the
-		archive's name has no platform.
-		LIBRARY: compiled libraries, exported with their headers. The archive's
+		archive’s name has no platform.
+		LIBRARY: compiled libraries, exported with their headers. The archive’s
 		name ends in `LUCENA_PACKAGE_SUFFIX` (a cache variable; default
-		`<system>-<processor>`), so each platform's package has its own name;
-		CI sets it to the matrix entry's name.
+		`<system>-<processor>`), so each platform’s package has its own name;
+		CI sets it to the matrix entry’s name.
 		APP: executables (and macOS bundles), with no CMake package files. The
 		archive is named as for LIBRARY.
 	TARGETS
@@ -52,8 +52,8 @@
 	PLATFORM_PREFIX
 		Adds `<prefix>_TARGET_OS_*` and `<prefix>_PACKAGING_API` to each target
 		with `lucena_target_platform` (`LucenaTargetPlatform.cmake`): in the
-		build tree as `$<BUILD_INTERFACE:…>`, so they aren't exported, and in a
-		consumer's configure through the package's config file, which runs the
+		build tree as `$<BUILD_INTERFACE:…>`, so they aren’t exported, and in a
+		consumer’s configure through the package’s config file, which runs the
 		same function on each imported target. That keeps a HEADER_ONLY package
 		the same for every platform.
 	CONFIG_TEMPLATE
@@ -64,14 +64,14 @@
 		More files to install beside the config file.
 	LICENSE
 		Installed in `CMAKE_INSTALL_DOCDIR` and shown by package installers.
-		Default: `LICENSE.md` in the project's source directory, if there is one.
+		Default: `LICENSE.md` in the project’s source directory, if there is one.
 	COMPATIBILITY
 		For `write_basic_package_version_file`; default `SameMajorVersion`.
 	VENDOR, CPACK_GENERATORS
 		Default: no vendor; `TXZ` and `ZIP`.
 
 	Sets `LUCENA_PACKAGE_DIR`, the install-relative directory of the CMake
-	package files, in the caller's scope.
+	package files, in the caller’s scope.
 
 #]]
 
@@ -250,7 +250,7 @@ unset(_lucena_platform_set)
 	endif()
 
 	#	CPack: the install tree, as one archive per format. Source bundles
-	#	aren't made here; GitHub makes them from the tagged sources.
+	#	aren’t made here; GitHub makes them from the tagged sources.
 	set (
 		LUCENA_PACKAGE_SUFFIX "${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}"
 		CACHE STRING "Suffix for the names of platform-specific packages"

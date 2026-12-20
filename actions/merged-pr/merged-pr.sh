@@ -22,11 +22,11 @@
 #   found=true|false
 #   number=<n>, labels=<JSON array of names>, base=<base SHA>   when found
 #
-# A push by a bot (an actor ending in `[bot]`, such as the release App's bump
+# A push by a bot (an actor ending in `[bot]`, such as the release App’s bump
 # and release commits) never merges a pull request, so it answers
-# `found=false` without asking. So does a commit whose pull requests don't
+# `found=false` without asking. So does a commit whose pull requests don’t
 # name it as their merge commit (a direct push), and an API that keeps
-# failing: callers treat "not found" as "not a merge".
+# failing: callers treat “not found” as “not a merge”.
 
 set -euo pipefail
 

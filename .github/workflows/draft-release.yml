@@ -8,7 +8,7 @@
 # License. See LICENSE.md for details.
 #
 # Reusable workflow: on a `v*` tag, creates a draft release holding every
-# `package-*` artifact of the run (`cmake-matrix.yml`'s `package` input). The
+# `package-*` artifact of the run (`cmake-matrix.yml`’s `package` input). The
 # maintainer reviews and publishes it by hand; GitHub adds the source bundles
 # itself.
 #

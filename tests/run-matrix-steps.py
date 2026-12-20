@@ -10,12 +10,12 @@
 #
 # Usage: run-matrix-steps.py <workflow> <workspace>
 #
-# Runs the `cmake -P` steps of `cmake-matrix.yml`'s build job (Configure,
+# Runs the `cmake -P` steps of `cmake-matrix.yml`’s build job (Configure,
 # Build, Test, Extra Targets, Package) on this machine, in <workspace>, a copy
 # of this repository, as a Linux entry would on GitHub: the `${{ … }}`
-# expressions are replaced with a Linux entry's values, and the inputs are
+# expressions are replaced with a Linux entry’s values, and the inputs are
 # the multi-line ones `self-test.yml` passes for `tests/fixture`. It fails on
-# any step that fails or prints a CMake warning, so the steps' own logic is
+# any step that fails or prints a CMake warning, so the steps’ own logic is
 # tested before a push. The Windows-only parts (the Visual Studio
 # environment) and the bash steps still need a GitHub run.
 #

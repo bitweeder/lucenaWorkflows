@@ -8,9 +8,9 @@
 #
 # Picks the newest released toolchain on the runner image and exports `CC`
 # and `CXX`: the newest non-beta Xcode on macOS, the newest versioned GCC on
-# Linux, and `cl` on Windows, where `cmake-matrix.yml`'s Configure step sets
-# up the newest released Visual Studio's environment (and finds clang-cl's
-# full path, since that environment doesn't put it on `PATH`). Tool versions
+# Linux, and `cl` on Windows, where `cmake-matrix.yml`’s Configure step sets
+# up the newest released Visual Studio’s environment (and finds clang-cl’s
+# full path, since that environment doesn’t put it on `PATH`). Tool versions
 # therefore float with the images; the step logs what it chose.
 
 name: Select Toolchain

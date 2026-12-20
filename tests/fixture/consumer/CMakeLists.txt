@@ -4,7 +4,7 @@ project (lwFixtureConsumer LANGUAGES CXX)
 
 find_package (lwFixture 1 CONFIG REQUIRED)
 
-#	As in the fixture: `self-test.yml` passes the consumer's arguments on two
+#	As in the fixture: `self-test.yml` passes the consumer’s arguments on two
 #	lines, this flag first, to check that both arrive.
 if (LWF_CHECK_ARGS)
 	list (LENGTH LWF_EXPECT_LIST LWF_count)

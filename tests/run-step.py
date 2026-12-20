@@ -12,10 +12,10 @@
 #
 # Runs one `shell: bash` step of a workflow on this machine, as GitHub would
 # (`bash --noprofile --norc -eo pipefail`), so `tests/run-tests.sh` can test a
-# step's logic where it lives. The step's `env:` block isn't evaluated: the
+# step’s logic where it lives. The step’s `env:` block isn’t evaluated: the
 # caller sets those variables in the environment instead. Its outputs are
 # written to a scratch `GITHUB_OUTPUT` and printed after its own output,
-# each as `output: <name>=<value>`. Exits with the step's status.
+# each as `output: <name>=<value>`. Exits with the step’s status.
 
 import os
 import subprocess

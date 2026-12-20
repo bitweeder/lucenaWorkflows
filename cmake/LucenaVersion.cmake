@@ -8,9 +8,9 @@
     This file is distributed under the University of Illinois Open Source
     License. See LICENSE.md for details.
 
-	Generated files that carry the project's version, such as a version
+	Generated files that carry the project’s version, such as a version
 	header, written into the source tree so they can be tracked for consumers
-	that don't use CMake.
+	that don’t use CMake.
 
 	The version lives in a version file (by convention `cmake/Version.cmake`),
 	included before `project()`. It holds one line for each part, in exactly
@@ -42,7 +42,7 @@
 	lucena_version_string (<out_var>)
 
 		`MAJOR.MINOR.PATCH` from the `PROJECT_VERSION_*` variables, plus
-		`.TWEAK` when the tweak isn't 0.
+		`.TWEAK` when the tweak isn’t 0.
 
 #]]
 

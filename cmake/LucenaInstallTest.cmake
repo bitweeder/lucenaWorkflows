@@ -23,18 +23,18 @@
 	components and checks that it works for a real client.
 
 	NAME
-		The test's name, e.g. `fooInstall.FindPackage`.
+		The test’s name, e.g. `fooInstall.FindPackage`.
 	CONSUMER_DIR, CONSUMER
 		The consumer project, which uses only what a real client would
 		(`find_package(<project> CONFIG REQUIRED)` and the imported targets),
-		and its executable target. CI's package step builds the same project
+		and its executable target. CI’s package step builds the same project
 		against the unpacked archive.
 	ALLOWED_DIRS
 		Install-relative directories that may hold files. Default:
 		`<includedir>/<project>`, `LUCENA_PACKAGE_DIR` and `<docdir>`; a
 		compiled library adds its library (and on Windows, binary) directory.
 	CONSUMER_ARGS
-		Extra arguments for the consumer's configure.
+		Extra arguments for the consumer’s configure.
 
 	The consumer is configured afresh, so the toolchain settings that matter
 	(compiler, flags, standard libraries, sysroots, module scanning and the

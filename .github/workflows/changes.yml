@@ -9,7 +9,7 @@
 #
 # Reusable workflow: decides whether a push needs the build-and-test matrix.
 # Its `code` output is `false` when every file the push changes is
-# documentation, as the repository's `.github/docs-only.txt` defines it (see
+# documentation, as the repository’s `.github/docs-only.txt` defines it (see
 # `actions/docs-only`); callers then skip the matrix, and their `CI Result`
 # job passes without it.
 #
@@ -52,7 +52,7 @@ on:
         type: string
         default: main
       patterns-file:
-        description: "The repository's list of docs-only patterns"
+        description: "The repository’s list of docs-only patterns"
         type: string
         default: .github/docs-only.txt
       defer:
@@ -121,7 +121,7 @@ jobs:
 
     # The pull request this push merged, if any, the same way
     # `bump-version.yml` finds it. Only needed for a code change on the main
-    # branch; anything it can't find just means running the tests.
+    # branch; anything it can’t find just means running the tests.
     - name: Find Merge
       id: merge
       if: >-

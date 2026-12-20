@@ -1,7 +1,7 @@
 include (LucenaGoogleTest)
 lucena_fetch_googletest()
 
-#	Callers rely on this, e.g. for GoogleTest's headers in `try_compile`.
+#	Callers rely on this, e.g. for GoogleTest’s headers in `try_compile`.
 if (NOT EXISTS "${googletest_SOURCE_DIR}/googletest/include/gtest/gtest.h")
 	message (FATAL_ERROR "lucena_fetch_googletest didn't set googletest_SOURCE_DIR")
 endif()

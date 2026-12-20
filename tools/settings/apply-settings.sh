@@ -8,10 +8,10 @@
 # This file is distributed under the University of Illinois Open Source
 # License. See LICENSE.md for details.
 #
-# Applies the GitHub settings that lucenaWorkflows' reusable workflows expect
-# to a repository, with `gh`. Settings aren't files, so this is how they're
-# shared; run it by hand, from the repository's directory or with `--repo`,
-# as someone who administers the repository. It's idempotent: run it again
+# Applies the GitHub settings that lucenaWorkflows’ reusable workflows expect
+# to a repository, with `gh`. Settings aren’t files, so this is how they’re
+# shared; run it by hand, from the repository’s directory or with `--repo`,
+# as someone who administers the repository. It’s idempotent: run it again
 # after changing an option. `--dry-run` prints every call instead of making
 # it.
 #
@@ -27,49 +27,49 @@
 #   --app-slug SLUG          the same App by its slug, looked up through the
 #                            API; instead of --app-id. The slug is lowercase
 #                            and hyphenated, as in its settings URL
-#                            (github.com/settings/apps/SLUG) and its bot's
+#                            (github.com/settings/apps/SLUG) and its bot’s
 #                            login (SLUG[bot]), not its display name. A private
-#                            App usually can't be looked up with `gh`'s own
+#                            App usually can’t be looked up with `gh`’s own
 #                            login, even by its owner; use --app-id for one.
-#   --no-app                 the repository has no release App (it doesn't
+#   --no-app                 the repository has no release App (it doesn’t
 #                            bump versions or tag releases through one), so
-#                            don't warn that none was given
+#                            don’t warn that none was given
 #   --check NAME             a status check the default branch requires,
 #                            from GitHub Actions; repeatable; default
 #                            `CI Result`
 #   --approvals N            approving reviews a pull request needs; default 1
-#   --no-pull-request        don't require pull requests
-#   --no-signatures          don't require signed commits
+#   --no-pull-request        don’t require pull requests
+#   --no-signatures          don’t require signed commits
 #   --no-labels              skip the `version:*` labels
 #   --no-branch-ruleset      skip both default-branch rulesets
-#   --admin-bypass MODE      let repository admins bypass "Merge Hygiene" and
-#                            "Release Tags": `always` (default), `pull_request`
+#   --admin-bypass MODE      let repository admins bypass “Merge Hygiene” and
+#                            “Release Tags”: `always` (default), `pull_request`
 #                            (only when merging a pull request) or `none`
-#   --no-tag-ruleset         skip "Release Tags"
+#   --no-tag-ruleset         skip “Release Tags”
 #   --tag-pattern PATTERN    the tags it protects; default `refs/tags/v*`
 #   --no-tag-creation        let anyone with write access create those tags
 #                            (by default only the App and bypassers can)
 #   --pages                  publish GitHub Pages from Actions
 #                            (`doxygen-pages.yml`); on a private repository,
 #                            only with --private-pages
-#   --private-pages          let --pages publish a private repository's site,
+#   --private-pages          let --pages publish a private repository’s site,
 #                            which is public all the same (it needs a paid
-#                            plan); without it, a private repository's site is
+#                            plan); without it, a private repository’s site is
 #                            unpublished
-#   --pages-homepage         make the Pages URL the repository's website while
-#                            the site is published, and clear it once it isn't
+#   --pages-homepage         make the Pages URL the repository’s website while
+#                            the site is published, and clear it once it isn’t
 #   --var NAME=VALUE         set an Actions variable; repeatable
 #   --secret NAME=VALUE      set an Actions secret; `NAME=@FILE` reads it
 #                            from a file; repeatable
-#   --description TEXT       set the repository's description
-#   --homepage URL           set the repository's website (e.g. its Pages URL)
+#   --description TEXT       set the repository’s description
+#   --homepage URL           set the repository’s website (e.g. its Pages URL)
 #   --no-delete-branch-on-merge
-#                            leave "automatically delete head branches" alone
-#                            (by default it's turned on); the old
+#                            leave “automatically delete head branches” alone
+#                            (by default it’s turned on); the old
 #                            --delete-branch-on-merge is accepted and does
 #                            nothing
-#   --wiki                   leave the wiki alone (by default it's turned off)
-#   --projects               leave Projects alone (by default it's turned off)
+#   --wiki                   leave the wiki alone (by default it’s turned off)
+#   --projects               leave Projects alone (by default it’s turned off)
 #   --no-security            leave security settings alone (by default:
 #                            Dependabot alerts and security updates, and
 #                            secret scanning with push protection, which a
@@ -80,42 +80,42 @@
 #   --no-workflow-permissions
 #                            leave the Actions token defaults alone (by
 #                            default `GITHUB_TOKEN` gets read-only access, and
-#                            Actions can't approve pull requests; every
+#                            Actions can’t approve pull requests; every
 #                            workflow states the permissions it needs)
 #   --visibility public|private
 #                            make the repository public or private first, then
 #                            apply everything else as it fits the new
-#                            visibility (see "Changing visibility" below)
-#   --yes                    don't ask before changing the visibility
+#                            visibility (see “Changing visibility” below)
+#   --yes                    don’t ask before changing the visibility
 #
 # The rulesets, as lucenaBAL first set them up:
-#   - "Merge Hygiene" on the default branch: signed commits; the checks, from
+#   - “Merge Hygiene” on the default branch: signed commits; the checks, from
 #     GitHub Actions only (so no other integration can report them), required
-#     on a pull request's own head but not up to date with the branch, since
+#     on a pull request’s own head but not up to date with the branch, since
 #     every merge is followed by a version bump commit that would otherwise
 #     make every other pull request stale; a pull request with an approval.
 #     The release App bypasses it (its bump and release commits are pushed
-#     directly, unsigned), and so do admins (a sole maintainer can't approve
+#     directly, unsigned), and so do admins (a sole maintainer can’t approve
 #     their own pull request).
-#   - "No force pushes or deletions" on the default branch, with no bypass
-#     at all, so not even the App or an admin can rewrite or delete it. That's
-#     why it's a separate ruleset.
-#   - "Release Tags": release tags can't be moved or deleted, and, unless
+#   - “No force pushes or deletions” on the default branch, with no bypass
+#     at all, so not even the App or an admin can rewrite or delete it. That’s
+#     why it’s a separate ruleset.
+#   - “Release Tags”: release tags can’t be moved or deleted, and, unless
 #     --no-tag-creation, only the App and admins can create them.
 # Each is updated in place when it exists. Earlier versions of this script
-# made "default branch" and "release tags": the first is deleted once the new
+# made “default branch” and “release tags”: the first is deleted once the new
 # ones exist, and the second is renamed.
 #
 # Since v2 it also sets, unless an option above says not to, the repository
 # settings every Lucena project shares: head branches deleted once merged; no
 # wiki or Projects; Dependabot alerts and security updates, and secret
 # scanning with push protection; and a read-only `GITHUB_TOKEN` by default
-# that can't approve pull requests. v1 changed none of these unless asked.
+# that can’t approve pull requests. v1 changed none of these unless asked.
 #
-# Public and private repositories. The script reads the repository's
-# visibility (`internal` counts as private) and its owner's plan (`free`,
-# `pro`, `team`, …; `unknown` when it can't see it, as for someone else's
-# account or an organization it doesn't administer) and applies only what
+# Public and private repositories. The script reads the repository’s
+# visibility (`internal` counts as private) and its owner’s plan (`free`,
+# `pro`, `team`, …; `unknown` when it can’t see it, as for someone else’s
+# account or an organization it doesn’t administer) and applies only what
 # GitHub offers there, saying what it skips:
 #
 #   setting                     public   private, Free   private, paid plan
@@ -127,9 +127,9 @@
 #   --vulnerability-reporting   yes      no              no
 #   everything else             yes      yes             yes
 #
-# An unknown plan counts as paid, with a warning, so a call the plan doesn't
-# cover fails visibly. On a Free plan, GitHub keeps a private repository's
-# rulesets but doesn't enforce them.
+# An unknown plan counts as paid, with a warning, so a call the plan doesn’t
+# cover fails visibly. On a Free plan, GitHub keeps a private repository’s
+# rulesets but doesn’t enforce them.
 #
 # Changing visibility. Run the script again after any change; it converges
 # either way. Going public adds the rulesets, Pages, secret scanning and
@@ -139,7 +139,7 @@
 # to GitHub, which turns off secret scanning and vulnerability reporting by
 # itself. `--visibility` makes the change and then does all of that in one
 # run; it asks first, since going public publishes the whole history, and
-# going private loses the repository's stars and watchers. GitHub's `public`
+# going private loses the repository’s stars and watchers. GitHub’s `public`
 # event lets a workflow notice the change to public (`visibility-changed.yml`
 # opens an issue saying to run this script); nothing fires on a change to
 # private. Applying the settings from a workflow would need an App with
@@ -149,15 +149,15 @@
 # What stays manual:
 #   - creating the release App (Contents: read and write; no webhook) and
 #     installing it on the repository, or on all repositories once. One App
-#     serves every project: its name doesn't matter, only where it's
-#     installed, the secrets each repository holds, and the rulesets' bypass
+#     serves every project: its name doesn’t matter, only where it’s
+#     installed, the secrets each repository holds, and the rulesets’ bypass
 #     lists (which name it by ID). In an organization, organization secrets
 #     replace the per-repository ones.
 #   - storing its client ID and private key as the secrets the workflows
 #     name (e.g. `--secret RELEASE_APP_CLIENT_ID=Iv23… --secret
 #     RELEASE_APP_PRIVATE_KEY=@app.private-key.pem`)
 #   - removing classic branch protection that duplicates the ruleset: classic
-#     protection can't let an App bypass required checks
+#     protection can’t let an App bypass required checks
 
 set -euo pipefail
 
@@ -301,7 +301,7 @@ run_api_body() {
 	fi
 }
 
-# What GitHub offers depends on the visibility and the owner's plan.
+# What GitHub offers depends on the visibility and the owner’s plan.
 repo_info="$(gh api "repos/${repo}" \
 	--jq '[.visibility, .owner.type, .owner.login, (.homepage // "")] | @tsv')"
 IFS=$'\t' read -r visibility owner_type owner current_homepage <<<"${repo_info}"
@@ -362,7 +362,7 @@ if [ "${private}" = "true" ] && [ "${paid}" = "false" ]; then
 	rulesets_allowed=false
 fi
 
-# The App's ID, for the rulesets' bypass lists.
+# The App’s ID, for the rulesets’ bypass lists.
 bypass_actors='[]'
 
 if [ -n "${app_slug}" ]; then
@@ -402,7 +402,7 @@ if [ "${admin_bypass}" != "none" ]; then
 		<<<"${bypass_actors}")"
 fi
 
-# The ID of the repository's own ruleset with this name, if any.
+# The ID of the repository’s own ruleset with this name, if any.
 ruleset_id() {
 	gh api "repos/${repo}/rulesets?includes_parents=false" \
 		--jq ".[] | select(.name == \"$1\") | .id" | head -1
@@ -519,7 +519,7 @@ if [ "${tag_ruleset}" = "true" ]; then
 fi
 
 # Pages, unless a private repository would publish its docs unasked; a site
-# is public even when its repository isn't.
+# is public even when its repository isn’t.
 pages_on=false
 
 if [ "${pages}" = "true" ]; then
@@ -576,7 +576,7 @@ for assignment in "${secrets[@]+"${secrets[@]}"}"; do
 	fi
 done
 
-# The repository's own settings, in one `gh repo edit`.
+# The repository’s own settings, in one `gh repo edit`.
 edit_args=()
 
 if [ "${description_set}" = "true" ]; then

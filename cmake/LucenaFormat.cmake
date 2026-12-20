@@ -16,15 +16,15 @@
 	Adds `format`, which runs clang-format in place over every file matching
 	the patterns, and `format-dry`, which shows a diff for each file that
 	needs formatting and fails if there are any. Patterns are relative to the
-	project's source directory and are recursive (`GLOB_RECURSE`), so
+	project’s source directory and are recursive (`GLOB_RECURSE`), so
 	`include/*.hpp` also matches every subdirectory of `include/`. `CONFIG`
 	is the `.clang-format` file; default: `CLANG_FORMAT_CONFIG`, a cache
-	variable that defaults to the project's own `.clang-format`.
+	variable that defaults to the project’s own `.clang-format`.
 
-	Nothing is added when clang-format isn't found (`CLANG_FORMAT_EXE`) or
+	Nothing is added when clang-format isn’t found (`CLANG_FORMAT_EXE`) or
 	nothing matches. The work is done by `LucenaFormatRun.cmake`, a `cmake -P`
 	script, so it needs no shell; the file list goes in a file, so long lists
-	don't hit command-line limits.
+	don’t hit command-line limits.
 
 #]]
 

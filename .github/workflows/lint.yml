@@ -1,0 +1,68 @@
+---
+# Lucena Workflows
+# “lint.yml”
+# Copyright © 2026 Lucena
+# All Rights Reserved
+#
+# This file is distributed under the University of Illinois Open Source
+# License. See LICENSE.md for details.
+#
+# Reusable workflow: lints the caller’s workflows with actionlint and its
+# tracked `*.sh` files with shellcheck, which reads the repository’s
+# `.shellcheckrc`. By default every shellcheck finding fails, notes included;
+# silence one with a targeted `# shellcheck disable=SCxxxx`, or lower
+# `shellcheck-severity`.
+#
+#   lint:
+#     needs: changes
+#     if: needs.changes.outputs.code == 'true'
+#     uses: bitweeder/lucenaWorkflows/.github/workflows/lint.yml@v2
+
+name: Lint
+
+on:
+  workflow_call:
+    inputs:
+      actionlint:
+        description: "Lint `.github/workflows/` with actionlint"
+        type: boolean
+        default: true
+      shellcheck:
+        description: "Check the tracked `*.sh` files with shellcheck"
+        type: boolean
+        default: true
+      shellcheck-severity:
+        description: "The lowest shellcheck severity that fails: `style`, `info`, `warning` or `error`"
+        type: string
+        default: style
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+    - name: actionlint
+      if: inputs.actionlint
+      shell: bash
+      run: |
+        set -euo pipefail
+        go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+        "$(go env GOPATH)/bin/actionlint" -color
+
+    - name: shellcheck
+      if: inputs.shellcheck
+      shell: bash
+      env:
+        SEVERITY: ${{ inputs.shellcheck-severity }}
+      run: |
+        set -euo pipefail
+        shellcheck --version
+        git ls-files -z '*.sh' | xargs -0 -r shellcheck --severity="${SEVERITY}"
+
+...
