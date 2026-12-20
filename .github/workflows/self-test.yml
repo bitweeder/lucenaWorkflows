@@ -37,24 +37,7 @@ concurrency:
 jobs:
   lint:
     name: Lint
-    runs-on: ubuntu-latest
-
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-    - name: actionlint
-      shell: bash
-      run: |
-        set -euo pipefail
-        go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
-        "$(go env GOPATH)/bin/actionlint" -color
-
-    - name: shellcheck
-      shell: bash
-      run: |
-        set -euo pipefail
-        shellcheck --version
-        git ls-files -z '*.sh' | xargs -0 shellcheck
+    uses: ./.github/workflows/lint.yml
 
   scripts:
     name: Scripts and Fixture
