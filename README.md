@@ -132,7 +132,7 @@ tests/run-tests.sh            # the CMake scripts and the actions' scripts, offl
 tests/run-tests.sh --fixture  # plus tests/fixture, as a header-only and a compiled library
 ```
 
-`Self Test` (`.github/workflows/self-test.yml`) runs both, lints the workflows (actionlint) and scripts (shellcheck), and runs `cmake-matrix.yml` on the fixture on every platform. Its `Self Test Result` check is the one to require.
+`Self Test` (`.github/workflows/self-test.yml`) runs both, lints the workflows (actionlint) and scripts (shellcheck), and runs `cmake-matrix.yml` on the fixture: on Ubuntu/GCC alone for a pull request, and on every platform for a push to `main` or a manual run. Its `Self Test Result` check is the one to require.
 
 ## License
 

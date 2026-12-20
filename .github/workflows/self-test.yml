@@ -10,7 +10,10 @@
 # This repository’s own CI: lints the workflows and scripts, runs
 # `tests/run-tests.sh` (the CMake scripts, the actions’ scripts and the
 # fixture), and runs `cmake-matrix.yml` on `tests/fixture` as a compiled
-# library on every default entry, packing and checking each package.
+# library, packing and checking each package. Pull requests run only the
+# Linux/GCC entry; pushes to `main` and manual runs run every default entry,
+# so `v2` still moves only after every platform passes. A change to the
+# Windows or macOS steps should get a manual run on its branch before merging.
 # `Self Test Result` is the check to require.
 #
 # The reusable workflows call this repository’s actions at `@v2`, not at the
@@ -54,6 +57,8 @@ jobs:
     name: Matrix
     uses: ./.github/workflows/cmake-matrix.yml
     with:
+      # Linux/GCC only on pull requests; every default entry otherwise.
+      entries: ${{ github.event_name == 'pull_request' && 'linux' || '' }}
       source-dir: tests/fixture
       # Several lines each, a flag first and a list last, so the fixture fails
       # if any line goes missing on any platform.
