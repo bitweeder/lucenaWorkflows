@@ -20,6 +20,7 @@
 #     dry runs and refusals, against a local bare remote
 #   - actions/merged-pr/merged-pr.sh, against a stub `gh`
 #   - bump-version.yml’s Choose Bump step for each event (`run-step.py`)
+#   - lint.yml’s hadolint step, against a stub `hadolint`
 #   - tools/settings/apply-settings.sh’s App options and repository settings, as dry runs
 # With `--fixture`, it also configures, builds, tests and packs
 # `tests/fixture` as a header-only and as a compiled library, and runs
@@ -268,6 +269,45 @@ else
 	echo "skipped: Choose Bump (needs Python with PyYAML)"
 fi
 
+#	lint.yml’s hadolint step: which files it checks
+
+if python3 -c 'import yaml' 2> /dev/null; then
+	hadolint_stub="${work}/hadolint-stub"
+	mkdir -p "${hadolint_stub}"
+	cat > "${hadolint_stub}/hadolint" <<'STUB'
+#!/usr/bin/env bash
+[ "$*" = "--version" ] && exit
+printf 'file: %s\n' "$@"
+exit "${STUB_STATUS}"
+STUB
+	chmod +x "${hadolint_stub}/hadolint"
+
+	# hadolint_step <the stub’s exit status>
+	hadolint_step() {
+		env PATH="${hadolint_stub}:${PATH}" STUB_STATUS="$1" \
+			python3 "${root}/tests/run-step.py" "${root}/.github/workflows/lint.yml" lint hadolint
+	}
+	hadolint_files() { hadolint_step 0 | grep '^file: ' | LC_ALL=C sort | tr '\n' ','; }
+	# Any failure will do: GNU `xargs` exits 123 for one, BSD’s exits 1.
+	hadolint_fails() { ! hadolint_step 1; }
+
+	repo="${work}/hadolint"
+	new_repo "${repo}"
+	cd "${repo}"
+	touch README.md Dockerfile.untracked
+	git add README.md
+	expect "hadolint: no Dockerfile" 1 '::error::.*no Dockerfile is tracked' hadolint_step 0
+
+	mkdir -p 'a b/c'
+	touch Dockerfile Dockerfile.dev Dockerfile.dev.dockerignore 'a b/c/Dockerfile' 'a b/x.Dockerfile' 'a b/NotDockerfile'
+	git add Dockerfile Dockerfile.dev Dockerfile.dev.dockerignore 'a b'
+	expect "hadolint: every tracked Dockerfile" 0 '^file: Dockerfile,file: Dockerfile\.dev,file: a b/c/Dockerfile,file: a b/x\.Dockerfile,$' hadolint_files
+	expect "hadolint: findings fail" 0 '^file: Dockerfile$' hadolint_fails
+	cd "${root}"
+else
+	echo "skipped: hadolint (needs Python with PyYAML)"
+fi
+
 #	apply-settings.sh, as dry runs against a stub `gh` that knows one App
 
 settings_stub="${work}/settings-stub"
@@ -299,6 +339,26 @@ settings() {
 		bash "${root}/tools/settings/apply-settings.sh" --dry-run --no-labels "$@"
 }
 
+# A dry run with the stub’s variables set, e.g. "STUB_VISIBILITY=private STUB_PLAN=pro".
+in_state() {
+	local -a stub_env
+	read -r -a stub_env <<<"$1"
+	shift
+	env "${stub_env[@]}" bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings \"\$@\"" settings "$@"
+}
+# Succeeds if that dry run does, and its output doesn’t match the pattern. (A
+# plain `settings … | grep` that expects no match also passes when the script
+# fails.)
+lacks() {
+	local state="$1" pattern="$2" out
+	shift 2
+	out="$(in_state "${state}" "$@" 2>&1)" || { printf '%s\n' "${out}"; return 1; }
+	if grep -Eq -- "${pattern}" <<<"${out}"; then
+		printf '%s\n' "${out}"
+		return 1
+	fi
+}
+
 expect "settings: slug" 0 '"actor_id": 424242' settings --app-slug lucena-release
 expect "settings: unknown slug" 1 'Pass its numeric App ID' settings --app-slug lucenaBAL
 expect "settings: app id" 0 '"actor_id": 777' settings --app-id 777
@@ -306,7 +366,7 @@ expect "settings: app id asks no /apps" 0 '^0$' bash -c "grep -c '/apps' '${work
 expect "settings: slug and id refused" 2 'not both' settings --app-slug lucena-release --app-id 777
 expect "settings: id must be numeric" 2 'numeric App ID' settings --app-id lucena-release
 expect "settings: no App warns" 0 'release App can.t bypass' settings
-expect "settings: --no-app doesn't" 1 '' bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings --no-app 2>&1 | grep 'release App can.t bypass'"
+expect "settings: --no-app doesn't" 0 '' lacks STUB_VISIBILITY=public 'release App can.t bypass' --no-app
 
 # The bodies a dry run prints, as one JSON value per ruleset.
 ruleset_json() {
@@ -354,32 +414,18 @@ expect "rulesets: --approvals must be a number" 2 'takes a number' settings --ap
 expect "repo: defaults in one edit" 0 '^\+ gh repo edit bitweeder/example --delete-branch-on-merge --enable-wiki=false --enable-projects=false$' settings --no-app
 expect "repo: description and homepage" 0 "^\\+ gh repo edit bitweeder/example --description A\\\\ project --homepage https://example.com --delete-branch-on-merge" settings --no-app --description "A project" --homepage https://example.com
 expect "repo: old --delete-branch-on-merge still accepted" 0 '--delete-branch-on-merge --enable-wiki=false' settings --no-app --delete-branch-on-merge
-expect "repo: opt-outs leave nothing to edit" 1 '' bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings --no-app --no-delete-branch-on-merge --wiki --projects | grep 'gh repo edit'"
+expect "repo: opt-outs leave nothing to edit" 0 '' lacks STUB_VISIBILITY=public 'gh repo edit' --no-app --no-delete-branch-on-merge --wiki --projects
 expect "security: alerts" 0 '^\+ gh api --silent -X PUT repos/bitweeder/example/vulnerability-alerts$' settings --no-app
 expect "security: security updates" 0 '^\+ gh api --silent -X PUT repos/bitweeder/example/automated-security-fixes$' settings --no-app
 expect "security: push protection" 0 '"secret_scanning_push_protection": \{' settings --no-app
-expect "security: --no-security" 1 '' bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings --no-app --no-security | grep -E 'vulnerability-alerts|secret_scanning'"
-expect "security: no vulnerability reporting by default" 1 '' bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings --no-app | grep private-vulnerability-reporting"
+expect "security: --no-security" 0 '' lacks STUB_VISIBILITY=public 'vulnerability-alerts|secret_scanning' --no-app --no-security
+expect "security: no vulnerability reporting by default" 0 '' lacks STUB_VISIBILITY=public 'private-vulnerability-reporting' --no-app
 expect "security: --vulnerability-reporting" 0 'PUT repos/bitweeder/example/private-vulnerability-reporting' settings --no-app --vulnerability-reporting
 expect "actions: read-only token" 0 '"default_workflow_permissions": "read"' settings --no-app
 expect "actions: can't approve" 0 '"can_approve_pull_request_reviews": false' settings --no-app
-expect "actions: --no-workflow-permissions" 1 '' bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings --no-app --no-workflow-permissions | grep actions/permissions"
+expect "actions: --no-workflow-permissions" 0 '' lacks STUB_VISIBILITY=public 'actions/permissions' --no-app --no-workflow-permissions
 
 # Public and private repositories: what the visibility and the owner’s plan allow.
-in_state() {
-	local -a stub_env
-	read -r -a stub_env <<<"$1"
-	shift
-	env "${stub_env[@]}" bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; settings \"\$@\"" settings "$@"
-}
-lacks() {
-	local state="$1" pattern="$2"
-	shift 2
-	if in_state "${state}" "$@" 2>&1 | grep -Eq -- "${pattern}"; then
-		return 1
-	fi
-}
-
 expect "visibility: reported" 0 'Visibility: public · owner plan: free' settings --no-app
 expect "visibility: unknown plan warns" 0 "couldn't read the owner's plan" in_state STUB_LOGIN=someone-else --no-app
 expect "private free: rulesets skipped" 0 'Rulesets: skipped' in_state STUB_VISIBILITY=private --no-app

@@ -13,6 +13,11 @@
 # silence one with a targeted `# shellcheck disable=SCxxxx`, or lower
 # `shellcheck-severity`.
 #
+# With `hadolint: true`, it also checks the tracked Dockerfiles (`Dockerfile`,
+# `Dockerfile.*` and `*.Dockerfile`, in any directory) with hadolint, which
+# reads the repository’s `.hadolint.yaml`; set `failure-threshold` there to
+# lower the bar. It fails if there are none.
+#
 #   lint:
 #     needs: changes
 #     if: needs.changes.outputs.code == 'true'
@@ -35,6 +40,10 @@ on:
         description: "The lowest shellcheck severity that fails: `style`, `info`, `warning` or `error`"
         type: string
         default: style
+      hadolint:
+        description: "Check the tracked Dockerfiles with hadolint"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -64,5 +73,41 @@ jobs:
         set -euo pipefail
         shellcheck --version
         git ls-files -z '*.sh' | xargs -0 -r shellcheck --severity="${SEVERITY}"
+
+    # The runner image has no hadolint. The checksum is the release’s own, from
+    # its `checksums.sha256`; update it with the version.
+    - name: Install hadolint
+      if: inputs.hadolint
+      shell: bash
+      env:
+        HADOLINT_VERSION: 2.17.0
+        HADOLINT_SHA256: f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3
+      run: |
+        set -euo pipefail
+        bin="${RUNNER_TEMP}/hadolint-bin"
+        mkdir -p "${bin}"
+        curl -fsSL --retry 3 -o "${bin}/hadolint" \
+          "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-x86_64"
+        printf '%s  %s\n' "${HADOLINT_SHA256}" "${bin}/hadolint" | sha256sum -c --quiet -
+        chmod +x "${bin}/hadolint"
+        echo "${bin}" >> "${GITHUB_PATH}"
+
+    - name: hadolint
+      if: inputs.hadolint
+      shell: bash
+      run: |
+        set -euo pipefail
+        hadolint --version
+        dockerfiles=(
+          ':(glob)**/Dockerfile'
+          ':(glob)**/Dockerfile.*'
+          ':(glob)**/*.Dockerfile'
+          ':(exclude)*.dockerignore'
+        )
+        if [ -z "$(git ls-files -- "${dockerfiles[@]}")" ]; then
+          echo "::error::hadolint is on, but no Dockerfile is tracked"
+          exit 1
+        fi
+        git ls-files -z -- "${dockerfiles[@]}" | xargs -0 hadolint
 
 ...
