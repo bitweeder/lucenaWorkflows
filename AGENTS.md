@@ -16,6 +16,7 @@ Shared GitHub workflows, composite actions, CMake modules and settings scripts f
 - `tests/run-tests.sh` tests the scripts offline; `tests/fixture/` is a small project that uses every module.
 - Actions are pinned to full commit SHAs, with the tag in a comment; update both together. Dependabot watches them.
 - Never make a git commit on your own: leave every change uncommitted for the maintainer to review.
+- Commit IDs can be 40 or 64 digits: this repository and lucenaRepoT use SHA-256, lucenaBAL and docker-claude SHA-1. Running the tests with `GIT_DEFAULT_HASH=sha256` covers the first.
 - License: University of Illinois/NCSA. Keep the existing file header blocks.
 
 ## Behaviour that callers depend on

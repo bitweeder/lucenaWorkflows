@@ -241,6 +241,10 @@ expect "merged-pr: no pull requests" 0 '^found=false$' merged_pr SHA="${merge_sh
 expect "merged-pr: API failure" 0 '^found=false$' merged_pr SHA="${merge_sha}" ACTOR=someone STUB_FAIL=1 STUB_PULLS='[]'
 expect "merged-pr: bot push" 0 '^found=false$' merged_pr SHA="${merge_sha}" 'ACTOR=lucena-release[bot]' STUB_PULLS="${pulls}"
 expect "merged-pr: bot push asks nothing" 0 '^0$' calls
+sha256="${merge_sha}${merge_sha:0:24}"
+expect "merged-pr: SHA-256 repository" 0 '^number=7$' merged_pr SHA="${sha256}" ACTOR=someone \
+	STUB_PULLS="[{\"number\": 7, \"merge_commit_sha\": \"${sha256}\", \"base\": {\"sha\": \"${sha256}\"}, \"labels\": []}]"
+expect "merged-pr: neither length refused" 1 'full commit SHA' merged_pr SHA="${merge_sha}0" ACTOR=someone STUB_PULLS="${pulls}"
 expect "merged-pr: short SHA refused" 1 'full commit SHA' merged_pr SHA=1111 ACTOR=someone STUB_PULLS="${pulls}"
 
 #	bump-version.yml’s Choose Bump step for each kind of event, and changes.yml’s
