@@ -9,8 +9,8 @@
 # Finds the pull request that a commit on the main branch merged, through the
 # API, with `merged-pr.sh` beside this file. Used by `changes.yml` (whether a
 # merge’s tests are deferred to its version bump) and `bump-version.yml`
-# (whether, and how, to bump), so both decide the same way. The job needs
-# `pull-requests: read`.
+# (whether, and how, to bump), so both decide the same way; its script also
+# serves `actions/tested-branch`. The job needs `pull-requests: read`.
 
 name: Merged Pull Request
 description: Find the pull request a commit on the main branch merged
@@ -42,6 +42,9 @@ outputs:
   base:
     description: "Its base commit"
     value: ${{ steps.find.outputs.base }}
+  head:
+    description: "Its branch’s last commit"
+    value: ${{ steps.find.outputs.head }}
 
 runs:
   using: composite

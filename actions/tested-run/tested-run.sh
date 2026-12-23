@@ -23,10 +23,9 @@
 # It fails if the tagged commit isn’t on the main branch, or if the tag isn’t
 # `v<version>`. Otherwise it prints `run-id=<id>` for `$GITHUB_OUTPUT`, empty
 # when the commit still needs testing. A run counts if it’s the same
-# workflow’s, on the main branch (a push or a manual run), its `CI Result` job
-# passed, and its `lint` job ran: `CI Result` also passes when the tests were
-# skipped or deferred to a version bump. Any doubt, a failing API included,
-# leaves the ID empty.
+# workflow’s, on the main branch (a push or a manual run), and really tested
+# the commit (`run-passed.sh`). Any doubt, a failing API included, leaves the
+# ID empty.
 
 set -euo pipefail
 
@@ -67,10 +66,7 @@ runs="$(gh api "repos/${GH_REPO}/actions/runs?head_sha=${sha}&branch=${MAIN}&per
 		| .id" 2> /dev/null)" || untested "Couldn't list the runs of ${sha}"
 
 for run in ${runs}; do
-	passed="$(gh api --paginate "repos/${GH_REPO}/actions/runs/${run}/jobs?per_page=100" --jq \
-		'.jobs[] | select(.conclusion == "success") | .name' 2> /dev/null)" || continue
-	grep -Fxq 'CI Result' <<<"${passed}" || continue
-	grep -Eq '^lint( / |$)' <<<"${passed}" || continue
+	bash "$(dirname "$0")/run-passed.sh" "${run}" || continue
 
 	if [ "${PACKAGES}" = "true" ]; then
 		packages="$(gh api --paginate "repos/${GH_REPO}/actions/runs/${run}/artifacts?per_page=100" --jq \
