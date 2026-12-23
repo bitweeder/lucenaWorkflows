@@ -23,7 +23,8 @@
 #   - lint.yml’s hadolint step, against a stub `hadolint`
 #   - tools/settings/apply-settings.sh’s App options and repository settings, as dry runs
 # With `--fixture`, it also configures, builds, tests and packs
-# `tests/fixture` as a header-only and as a compiled library, and runs
+# `tests/fixture` as a header-only and as a compiled library, checks the
+# flags LucenaFlagDefaults and LucenaTargetDefaults give it, and runs
 # `cmake-matrix.yml`’s own steps on it (`run-matrix-steps.py`; GoogleTest is
 # fetched unless FETCHCONTENT_SOURCE_DIR_GOOGLETEST points at a copy).
 # `.github/workflows/self-test.yml` runs it with `--fixture`.
@@ -474,11 +475,50 @@ if [ "${1:-}" = "--fixture" ]; then
 		build="${work}/fixture-${kind}"
 		expect "fixture ${kind}: configure" 0 '' cmake -S "${root}/tests/fixture" -B "${build}" \
 			-DCMAKE_BUILD_TYPE=Release -DLWF_KIND="${kind}" -DLUCENA_PACKAGE_SUFFIX=test \
+			-DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
 			"${gtest_args[@]+"${gtest_args[@]}"}"
 		expect "fixture ${kind}: build" 0 '' cmake --build "${build}"
 		expect "fixture ${kind}: test" 0 '100% tests passed' ctest --test-dir "${build}" -C Release --output-on-failure
 		expect "fixture ${kind}: pack" 0 'generated' bash -c "cd '${build}' && cpack -C Release"
 	done
+
+	# compile_command <kind> <source’s file name>
+	compile_command() {
+		jq -r --arg f "/$2" '.[] | select(.file | endswith($f)) | .command' "${work}/fixture-$1/compile_commands.json"
+	}
+	# lacks_option <kind> <source> <extended regex>
+	lacks_option() {
+		local command
+		command="$(compile_command "$1" "$2")"
+		[ -n "${command}" ] && ! grep -Eq -- "$3" <<<"${command}"
+	}
+
+	expect "flag defaults: -Os in Release" 0 ' -Os ' compile_command LIBRARY lwFixture.cpp
+	expect "flag defaults: -O3 replaced" 0 '' lacks_option LIBRARY lwFixture.cpp ' -O3 '
+	expect "flag defaults: GoogleTest gets them too" 0 ' -Os ' compile_command LIBRARY gtest-all.cc
+	expect "target defaults: warnings" 0 ' -Wshadow ' compile_command LIBRARY lwFixture.cpp
+	expect "target defaults: not for GoogleTest" 0 '' lacks_option LIBRARY gtest-all.cc ' -ffunction-sections '
+	expect "target defaults: LTO" 0 ' -flto' compile_command LIBRARY lwFixtureTest.cpp
+	expect "target defaults: NO_LTO" 0 '' lacks_option LIBRARY lwFixture.cpp ' -flto'
+
+	# A second, bare project: a caller’s own override wins, and a subproject’s
+	# flags are left to the top-level project.
+	flags_dir="${work}/flags"
+	mkdir -p "${flags_dir}/sub"
+	touch "${flags_dir}/own.cmake"
+	# shellcheck disable=SC2016 # CMake expands these, not the shell
+	printf '%s\n' 'cmake_minimum_required (VERSION 3.30)' \
+		"list (APPEND CMAKE_MODULE_PATH \"${root}/cmake\")" \
+		'if (NOT NO_INCLUDE)' 'include (LucenaFlagDefaults)' 'endif ()' 'project (flags LANGUAGES CXX)' \
+		'message (STATUS "release=${CMAKE_CXX_FLAGS_RELEASE}")' \
+		'add_subdirectory (sub)' > "${flags_dir}/CMakeLists.txt"
+	# shellcheck disable=SC2016
+	printf '%s\n' 'include (LucenaFlagDefaults)' 'project (sub LANGUAGES CXX)' \
+		'message (STATUS "sub override=[${CMAKE_USER_MAKE_RULES_OVERRIDE_CXX}]")' > "${flags_dir}/sub/CMakeLists.txt"
+	expect "flag defaults: applied" 0 'release=-Os' cmake -S "${flags_dir}" -B "${flags_dir}/b1"
+	expect "flag defaults: a caller’s own override wins" 0 'release=-O3' \
+		cmake -S "${flags_dir}" -B "${flags_dir}/b2" "-DCMAKE_USER_MAKE_RULES_OVERRIDE_CXX=${flags_dir}/own.cmake"
+	expect "flag defaults: subproject leaves them alone" 0 'sub override=\[\]' cmake -S "${flags_dir}" -B "${flags_dir}/b3" -DNO_INCLUDE=ON
 
 	# The matrix workflow’s own `cmake -P` steps, as a Linux entry runs them.
 	if python3 -c 'import yaml' 2> /dev/null; then

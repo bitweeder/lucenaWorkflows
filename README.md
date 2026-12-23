@@ -36,6 +36,8 @@ Each file’s header documents its inputs and shows a caller. A workflow can’t
 | Module | Provides |
 |---|---|
 | `LucenaProject` | Rejects in-source builds; `lucena_project_defaults()` (C++ standard, extensions off, hidden visibility, module scanning off) and `LUCENA_MSVC_FRONTEND`. |
+| `LucenaFlagDefaults` | Included before `project()`: Lucena’s optimization levels (`-Os` for Release, `-Oz` for MinSizeRel) in place of CMake’s, through `LucenaFlagOverrides`. |
+| `LucenaTargetDefaults` | `lucena_target_defaults()`: the settings of Lucena’s shared Xcode configuration files (warnings, Standard Library hardening, LTO, dead stripping) for one target, on every platform and with every generator. |
 | `LucenaVersion` | `lucena_generate_files()`: writes version-carrying files (e.g. a version header) into the source tree from templates; `lucena_version_string()`. |
 | `LucenaSetVersion` | A `cmake -P` script that shows, bumps or sets the version in a `.cmake` or plain `VERSION` file and regenerates those files. |
 | `LucenaFormat` | `lucena_add_format_targets()`: `format` and `format-dry` with clang-format. |
@@ -57,6 +59,8 @@ FetchContent_Declare (
 FetchContent_MakeAvailable (lucenaWorkflows)
 list (APPEND CMAKE_MODULE_PATH "${lucenaworkflows_SOURCE_DIR}/cmake")
 ```
+
+Do this before `project()` if the project uses `LucenaFlagDefaults`, which only works there; the other modules are included after it.
 
 This repository has no top-level `CMakeLists.txt`, so `FetchContent_MakeAvailable` only downloads it. To work offline or against a local checkout, configure with `-DFETCHCONTENT_SOURCE_DIR_LUCENAWORKFLOWS=/path/to/lucenaWorkflows`. A package that uses `PLATFORM_PREFIX` installs its own copy of `LucenaTargetPlatform.cmake`, so its consumers never need this repository.
 
