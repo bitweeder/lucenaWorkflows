@@ -17,8 +17,13 @@
 #     it (“Accessible from repositories owned by the user”).
 #   - The standard rulesets (see `apply-settings.sh`), with `Self Test
 #     Result` as `main`’s check: signed commits and pull requests, which an
-#     admin can bypass, and no force pushes or deletions at all. No version
-#     labels: this repository is versioned by hand with `tools/release.sh`.
+#     admin can bypass, and no force pushes or deletions at all.
+#   - The `version:*` labels. Merging a pull request labeled `version:minor` or
+#     `version:patch` releases it once `Self Test` passes, which needs the
+#     release App on this repository, with Contents read and
+#     write, and its credentials (`--secret RELEASE_APP_CLIENT_ID=<client-id>`
+#     and `--secret RELEASE_APP_PRIVATE_KEY=@<app>.private-key.pem`). The App
+#     needn’t bypass the rulesets, since it pushes only tags.
 #   - Full release tags (`v1.2.3`) can’t be moved or deleted. Major tags
 #     (`v1`) aren’t protected, because each release moves one.
 #
@@ -52,7 +57,6 @@ fi
 
 "${here}/apply-settings.sh" \
 	--repo "${repo}" \
-	--no-labels \
 	--no-app \
 	--check "Self Test Result" \
 	--tag-pattern 'refs/tags/v*.*.*' \

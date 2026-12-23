@@ -30,6 +30,14 @@
 	compiler warning in its sources fails the build; that’s why the default is
 	pinned. v1.17.0 tripped clang-cl 22’s `-Wcharacter-conversion`.
 
+	lucena_discover_tests (<target> [<gtest_discover_tests arguments>...])
+
+	`gtest_discover_tests` with a 60-second `DISCOVERY_TIMEOUT` instead of 5,
+	unless the arguments give one. It lists the tests by running the
+	executable right after linking it, and a Windows runner can be slow to
+	start one while it’s scanned: 5 seconds once ran out there, with no output.
+	A real hang still fails, only later.
+
 #]]
 
 include_guard (GLOBAL)
@@ -71,6 +79,16 @@ function (lucena_fetch_googletest)
 			endif()
 		endforeach()
 	endif()
+endfunction()
+
+function (lucena_discover_tests LUCENA_target)
+	set (LUCENA_timeout DISCOVERY_TIMEOUT 60)
+
+	if ("DISCOVERY_TIMEOUT" IN_LIST ARGN)
+		set (LUCENA_timeout)
+	endif()
+
+	gtest_discover_tests (${LUCENA_target} ${ARGN} ${LUCENA_timeout})
 endfunction()
 
 #	Outside the function, so `gtest_discover_tests` is visible to the caller.

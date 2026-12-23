@@ -14,7 +14,8 @@
 # Linux/GCC entry; pushes to `main` and manual runs run every default entry,
 # so `v2` still moves only after every platform passes. A change to the
 # Windows or macOS steps should get a manual run on its branch before merging.
-# `Self Test Result` is the check to require.
+# `Self Test Result` is the check to require. On `main`, a passing run then
+# releases a merge labeled `version:minor` or `version:patch` (`tag-merge.yml`).
 #
 # The reusable workflows call this repository’s actions at `@v2`, not at the
 # commit being tested, since a reusable workflow can’t name its own ref; the
@@ -33,9 +34,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a branch cancels its run still in progress. On `main`, every
+# commit has its own group and nothing is cancelled, since the run may tag.
 concurrency:
-  group: self-test-${{ github.ref }}
-  cancel-in-progress: true
+  group: self-test-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   lint:
@@ -69,6 +72,7 @@ jobs:
       extra-targets: |
         lwFixture
         lwFixtureTest
+      check-format: true
       package: all
       consumer-dir: tests/fixture/consumer
       consumer-executable: lwFixtureConsumer
@@ -88,5 +92,23 @@ jobs:
     - uses: ./actions/ci-result
       with:
         needs: ${{ toJSON(needs) }}
+
+  # Releases a merged pull request labeled `version:minor` or `version:patch`:
+  # tags it and moves `v2`, now that every platform has passed.
+  tag:
+    needs: result
+    if: >-
+      !cancelled() && needs.result.result == 'success'
+      && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/tag-merge.yml
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      version-from: tags
+      major-tag: true
+    secrets:
+      app-client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+      app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
 ...

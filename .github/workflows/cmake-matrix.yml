@@ -71,6 +71,10 @@ on:
         description: "Run `ctest`; it fails when there are no tests"
         type: boolean
         default: true
+      check-format:
+        description: "Run the `format-dry` target on the Linux entries, with a pinned clang-format, and fail if a file needs formatting"
+        type: boolean
+        default: false
       check-tree:
         description: "Fail if configuring changes tracked files, e.g. a stale generated version header (not on Windows)"
         type: boolean
@@ -172,6 +176,17 @@ jobs:
     - uses: bitweeder/lucenaWorkflows/actions/select-toolchain@v2
       with:
         windows-compiler: ${{ matrix.config.compiler || 'cl' }}
+
+    # Before Configure, which looks clang-format up on `PATH`. Its output
+    # changes between versions, so it isn’t the runner’s own: this is the one
+    # Lucena’s `.clang-format` is written for. Update them together.
+    - name: Install clang-format
+      if: inputs.check-format && runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        pipx install 'clang-format==22.1.8'
+        pipx environment --value PIPX_BIN_DIR >> "${GITHUB_PATH}"
 
     - name: Configure
       shell: cmake -P {0}
@@ -414,6 +429,16 @@ jobs:
       with:
         name: test-log-${{ matrix.config.id }}
         path: build/Testing/Temporary/LastTest*.log
+
+    # One platform is enough: the result doesn’t depend on it. The target is
+    # `lucena_add_format_targets`’, so the project chooses the files.
+    - name: Check Formatting
+      if: ${{ !cancelled() && steps.build.outcome == 'success' && inputs.check-format && runner.os == 'Linux' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        clang-format --version
+        cmake --build build --target format-dry
 
     # Targets kept out of the default build, so a failure in one can’t stop
     # the tests from being built and run; keep going after errors so every

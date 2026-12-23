@@ -1,0 +1,32 @@
+---
+# Lucena Workflows
+# “release.yml”
+# Copyright © 2026 Lucena
+# All Rights Reserved
+#
+# This file is distributed under the University of Illinois Open Source
+# License. See LICENSE.md for details.
+#
+# Drafts this repository’s own release when a full version tag is pushed, by
+# `tools/release.sh`, by `self-test.yml`’s `tag` job or by hand; the maintainer
+# reviews and publishes it. Moving the major tag (`v2`) doesn’t match.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions: {}
+
+jobs:
+  release:
+    uses: ./.github/workflows/draft-release.yml
+    permissions:
+      contents: write
+    with:
+      require-packages: false
+      main-branch: main
+
+...

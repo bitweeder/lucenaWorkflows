@@ -94,6 +94,9 @@ lucena_install_package (
 include (LucenaFormat)
 lucena_add_format_targets (PATTERNS include/*.hpp src/*.cpp tests/*.cpp consumer/*.cpp)
 
+include (LucenaIdeSources)
+lucena_add_ide_sources (lwFixtureSources)
+
 if (BUILD_TESTING)
 	add_subdirectory (tests)
 endif()

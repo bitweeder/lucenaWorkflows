@@ -1,0 +1,245 @@
+---
+# Lucena Workflows
+# “tag-merge.yml”
+# Copyright © 2026 Lucena
+# All Rights Reserved
+#
+# This file is distributed under the University of Illinois Open Source
+# License. See LICENSE.md for details.
+#
+# Reusable workflow: the last job of a main-branch run, which tags the commit
+# the run has just tested, if it’s to be released. The tag never exists
+# before the tests pass, and starts the caller’s tag run, which drafts the
+# release. What’s released, and its version, comes from one of (`version-from`):
+#
+#   commit  The `Release-Version: X.Y.Z` line that `bump-version.yml` (with
+#           `tag-labeled`) and `tag-release.yml` (with `tag-after-ci`) put in
+#           their commit’s message. It counts only in a push by the App.
+#   tags    For a repository that keeps its version only in its tags: the
+#           labels of the pull request the push merged. `version:major`,
+#           `version:minor` or `version:patch` raises that part of the highest
+#           `vX.Y.Z` tag; `version:none`, or no label, releases nothing. A
+#           commit that a version tag already contains isn’t tagged again.
+#           With `major-tag`, the tag `vX` moves to the release too, and
+#           `version:major` is refused.
+#
+#   tag:
+#     needs: result
+#     # `!cancelled()`: `result` passes when jobs before it were skipped, and
+#     # without it those would skip this one too.
+#     if: >-
+#       !cancelled() && needs.result.result == 'success'
+#       && github.event_name == 'push' && github.ref == 'refs/heads/main'
+#       && contains(github.event.head_commit.message, 'Release-Version: ')
+#     uses: bitweeder/lucenaWorkflows/.github/workflows/tag-merge.yml@v2
+#     permissions:
+#       contents: read
+#       pull-requests: read
+#     secrets:
+#       app-client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+#       app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+#
+# (The last condition is for `commit` only.) Don’t let a later push cancel a
+# run that will tag: give it a concurrency group of its own.
+#
+# It pushes with a GitHub App token, since `GITHUB_TOKEN`’s tags would start
+# no run. The App needs only Contents: read and write. Without Workflows, it
+# seems GitHub refuses to put a tag on a commit whose workflow files match no
+# branch’s latest commit. That takes a merge that changes them while this
+# commit’s tests are still running; the job then fails and prints the commands
+# to tag it by hand.
+
+name: Tag Merge
+
+on:
+  workflow_call:
+    inputs:
+      version-from:
+        description: "Where the version comes from: `commit` or `tags`"
+        type: string
+        default: commit
+      major-tag:
+        description: "With `tags`: also move the major tag `vX`"
+        type: boolean
+        default: false
+    secrets:
+      app-client-id:
+        required: true
+      app-private-key:
+        required: true
+
+# Callers must grant both: a called workflow can’t hold more than its caller.
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  tag:
+    name: Tag Merge
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Find Pull Request
+      id: pr
+      if: inputs.version-from == 'tags'
+      uses: bitweeder/lucenaWorkflows/actions/merged-pr@v2
+
+    # The steps’ scripts are inline, not in an action: this repository runs
+    # this file before `v2` has it.
+    - name: Choose Release
+      id: plan
+      env:
+        VERSION_FROM: ${{ inputs.version-from }}
+        MAJOR_TAG: ${{ inputs.major-tag }}
+        ACTOR: ${{ github.actor }}
+        MESSAGE: ${{ github.event.head_commit.message }}
+        PR_FOUND: ${{ steps.pr.outputs.found }}
+        PR_NUMBER: ${{ steps.pr.outputs.number }}
+        PR_LABELS: ${{ steps.pr.outputs.labels }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        out() { echo "$1=$2" >> "${GITHUB_OUTPUT}"; echo "$1=$2"; }
+        skip() { echo "::notice::$1; no release"; out tag false; exit 0; }
+
+        case "${VERSION_FROM}" in
+          commit)
+            version="$(tr -d '\r' <<<"${MESSAGE}" \
+              | sed -nE 's/^Release-Version: ([0-9]+(\.[0-9]+){2,3})$/\1/p' | tail -n 1)"
+            [ -n "${version}" ] || skip "The commit isn't a release"
+            # Anyone’s commit message can hold the line; only the App’s counts.
+            # The next steps check that it’s this App.
+            [[ "${ACTOR}" == *"[bot]" ]] || skip "The commit was pushed by ${ACTOR}, not the App"
+            out tag true
+            out version "${version}"
+            ;;
+          tags)
+            [ "${PR_FOUND}" = "true" ] || skip "This push didn't merge a pull request"
+            has() { jq -e --arg l "$1" 'index($l) != null' <<<"${PR_LABELS}" > /dev/null; }
+            if has "version:none"; then skip "#${PR_NUMBER} is labeled version:none"
+            elif has "version:major"; then level="major"
+            elif has "version:minor"; then level="minor"
+            elif has "version:patch"; then level="patch"
+            else skip "#${PR_NUMBER} has no version label"
+            fi
+            if [ "${level}" = "major" ] && [ "${MAJOR_TAG}" = "true" ]; then
+              echo "::error::#${PR_NUMBER} is labeled version:major, but a new major tag must be set up by hand"
+              exit 1
+            fi
+            out tag true
+            out level "${level}"
+            ;;
+          *)
+            echo "::error::version-from must be commit or tags, not '${VERSION_FROM}'"; exit 1 ;;
+        esac
+
+    - name: Get App Token
+      if: steps.plan.outputs.tag == 'true'
+      id: app
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ secrets.app-client-id }}
+        private-key: ${{ secrets.app-private-key }}
+        permission-contents: write
+
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      if: steps.plan.outputs.tag == 'true'
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        token: ${{ steps.app.outputs.token }}
+
+    - name: Set Tagger
+      if: steps.plan.outputs.tag == 'true'
+      env:
+        GH_TOKEN: ${{ steps.app.outputs.token }}
+        APP_SLUG: ${{ steps.app.outputs.app-slug }}
+        VERSION_FROM: ${{ inputs.version-from }}
+        ACTOR: ${{ github.actor }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        bot="${APP_SLUG}[bot]"
+        if [ "${VERSION_FROM}" = "commit" ] && [ "${ACTOR}" != "${bot}" ]; then
+          echo "::error::The release commit was pushed by ${ACTOR}, not ${bot}"; exit 1
+        fi
+        bot_id="$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)"
+        git config user.name "${bot}"
+        git config user.email "${bot_id}+${bot}@users.noreply.github.com"
+
+    - name: Tag
+      if: steps.plan.outputs.tag == 'true'
+      env:
+        VERSION: ${{ steps.plan.outputs.version }}
+        LEVEL: ${{ steps.plan.outputs.level }}
+        MAJOR_TAG: ${{ inputs.major-tag }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        sha="$(git rev-parse HEAD)"
+        name="${GITHUB_REPOSITORY##*/}"
+        version_tags() { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V || true; }
+
+        # Another run may tag between the fetch and the push, so a rejected
+        # push starts over.
+        for attempt in 1 2 3; do
+          git fetch --quiet --force --tags origin
+
+          if [ -n "${VERSION}" ]; then
+            version="${VERSION}"
+            if existing="$(git rev-parse -q --verify "refs/tags/v${version}^{commit}")"; then
+              if [ "${existing}" = "${sha}" ]; then
+                echo "::notice::v${version} is already on ${sha}"; exit 0
+              fi
+              echo "::error::v${version} already exists, on ${existing}"; exit 1
+            fi
+          else
+            released="$(git tag --contains "${sha}" | version_tags | head -n 1)"
+            if [ -n "${released}" ]; then
+              echo "::warning::${sha} is already released in ${released}; not tagged again"; exit 0
+            fi
+            latest="$(git tag --list 'v*' | version_tags | tail -n 1)"
+            latest="${latest:-v0.0.0}"
+            IFS=. read -r major minor patch <<<"${latest#v}"
+            case "${LEVEL}" in
+              major) version="$((major + 1)).0.0" ;;
+              minor) version="${major}.$((minor + 1)).0" ;;
+              patch) version="${major}.${minor}.$((patch + 1))" ;;
+              *) echo "::error::Unknown level '${LEVEL}'"; exit 1 ;;
+            esac
+          fi
+
+          git tag -a "v${version}" -m "${name} ${version}"
+          refs=("refs/tags/v${version}")
+          if [ "${MAJOR_TAG}" = "true" ]; then
+            git tag -fa "v${version%%.*}" -m "${name} ${version}"
+            refs+=("+refs/tags/v${version%%.*}")
+          fi
+
+          if out="$(git push --atomic origin "${refs[@]}" 2>&1)"; then
+            echo "${out}"
+            echo "::notice::Tagged ${sha} v${version}"; exit 0
+          fi
+          echo "${out}"
+
+          # Trying again won’t help; see the header.
+          if grep -q 'without .workflows. permission' <<<"${out}"; then
+            echo "::error::GitHub refused v${version}: workflow files have probably changed on the branch since ${sha}. Tag it by hand with the commands in this step's log; the tag drafts the release"
+            echo "  git fetch origin"
+            echo "  git tag -a v${version} -m '${name} ${version}' ${sha}"
+            echo "  git push origin refs/tags/v${version}"
+            if [ "${MAJOR_TAG}" = "true" ]; then
+              echo "  git tag -fa v${version%%.*} -m '${name} ${version}' ${sha}"
+              echo "  git push --force origin refs/tags/v${version%%.*}"
+            fi
+            exit 1
+          fi
+
+          echo "Push rejected (attempt ${attempt})"
+          git tag -d "v${version}"
+        done
+
+        echo "::error::Couldn't push the tag"
+        exit 1
+
+...

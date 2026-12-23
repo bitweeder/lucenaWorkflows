@@ -8,9 +8,15 @@
 # License. See LICENSE.md for details.
 #
 # Reusable workflow: on a `v*` tag, creates a draft release holding every
-# `package-*` artifact of the run (`cmake-matrix.yml`’s `package` input). The
-# maintainer reviews and publishes it by hand; GitHub adds the source bundles
-# itself.
+# `package-*` artifact of the run (`cmake-matrix.yml`’s `package` input), or of
+# an earlier run that tested the same commit (`run-id`, from `changes.yml`’s
+# `tested-run`). The maintainer reviews and publishes it by hand; GitHub adds
+# the source bundles itself.
+#
+# GitHub generates the notes: the pull requests merged since the newest lower
+# version with a published release, or since the next lower version tag when
+# none has one. Running it again updates the draft’s packages and keeps its
+# text; a published release is left alone.
 #
 #   release:
 #     if: startsWith(github.ref, 'refs/tags/v')
@@ -18,6 +24,7 @@
 #     uses: bitweeder/lucenaWorkflows/.github/workflows/draft-release.yml@v2
 #     permissions:
 #       contents: write
+#       actions: read     # only with `run-id`
 
 name: Draft Release
 
@@ -28,9 +35,17 @@ on:
         description: "Fail when the run uploaded no `package-*` artifacts; `false` for projects that ship no packages"
         type: boolean
         default: true
+      run-id:
+        description: "The run to take the packages from; empty for this one. The caller must grant `actions: read`"
+        type: string
+        default: ""
+      main-branch:
+        description: "Fail unless the tagged commit is on this branch; empty skips the check"
+        type: string
+        default: ""
 
-permissions:
-  contents: write
+# No `permissions` here: the caller’s apply. Asking for `actions: read` would
+# stop every caller that doesn’t grant it, though only `run-id` needs it.
 
 jobs:
   release:
@@ -38,6 +53,21 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+    - name: Check Branch
+      if: inputs.main-branch != ''
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        MAIN: ${{ inputs.main-branch }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        status="$(gh api "repos/${GH_REPO}/compare/${MAIN}...${GITHUB_REF_NAME}" --jq .status)"
+        case "${status}" in
+          identical | behind) ;;
+          *) echo "::error::${GITHUB_REF_NAME} isn't on ${MAIN} (${status}); releases come from ${MAIN} only"; exit 1 ;;
+        esac
+
     - name: Download Packages
       if: inputs.require-packages
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -45,6 +75,10 @@ jobs:
         pattern: package-*
         merge-multiple: true
         path: ./package
+        run-id: ${{ inputs.run-id || github.run_id }}
+        # Given a token, the action reads through the API, which needs
+        # `actions: read`; this run’s own artifacts need neither.
+        github-token: ${{ inputs.run-id && github.token || '' }}
 
     - name: Create Draft Release
       env:
@@ -59,10 +93,41 @@ jobs:
         if [ "${#files[@]}" -eq 0 ] && [ "${REQUIRE_PACKAGES}" = "true" ]; then
           echo "::error::No package artifacts in this run"; exit 1
         fi
+
+        if draft="$(gh release view "${GITHUB_REF_NAME}" --json isDraft --jq .isDraft 2> /dev/null)"; then
+          if [ "${draft}" != "true" ]; then
+            echo "::notice::${GITHUB_REF_NAME} is already published; left alone"
+          elif [ "${#files[@]}" -gt 0 ]; then
+            gh release upload "${GITHUB_REF_NAME}" --clobber "${files[@]}"
+            echo "::notice::Updated the packages of ${GITHUB_REF_NAME}'s draft"
+          else
+            echo "::notice::${GITHUB_REF_NAME} already has a draft"
+          fi
+          exit 0
+        fi
+
+        # Reads tags; prints the highest version below this tag. Major tags
+        # (`v2`) aren’t versions.
+        previous() {
+          { grep -E '^v[0-9]+(\.[0-9]+){2,3}$' || true; echo "${GITHUB_REF_NAME}"; } \
+            | sort -uV | sed "/^${GITHUB_REF_NAME//./\\.}\$/,\$d" | tail -n 1
+        }
+
+        start="$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 \
+          --json tagName --jq '.[].tagName' | previous)"
+        if [ -z "${start}" ]; then
+          start="$(gh api --paginate "repos/${GH_REPO}/git/matching-refs/tags/v" \
+            --jq '.[].ref | sub("^refs/tags/"; "")' | previous)"
+        fi
+        notes=(--generate-notes)
+        if [ -n "${start}" ]; then notes+=(--notes-start-tag "${start}"); fi
+        echo "Notes start from ${start:-the beginning}"
+
         gh release create "${GITHUB_REF_NAME}" \
           --draft \
           --verify-tag \
           --title "${GITHUB_REF_NAME}" \
+          "${notes[@]}" \
           "${files[@]+"${files[@]}"}"
 
 ...

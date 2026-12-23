@@ -18,7 +18,11 @@
 #   BRANCH        the branch to commit to and push
 #   MESSAGE       the commit message; `{version}` becomes the new version
 #   TAG           `true` to tag the result `v<version>` (annotated) and push
-#                 the tag after the branch; it fails if the tag exists
+#                 the tag after the branch; it fails if the tag exists.
+#                 `after-ci` instead adds a `Release-Version: <version>` line
+#                 to the commit’s message, for `tag-merge.yml` to tag it once
+#                 its tests pass; with nothing to commit, it’s the same as
+#                 `true`
 #   DRY_RUN       `true` to show the commit and tag without pushing
 #   ATTEMPTS      how many times to start over when the push is rejected
 #   SET_VERSION   the path of `LucenaSetVersion.cmake`
@@ -56,7 +60,15 @@ else
 	mode=("-DLUCENA_SHOW=ON")
 fi
 
+case "${TAG}" in
+	true | false | after-ci) ;;
+	*) echo "::error::TAG must be true, false or after-ci, not '${TAG}'"; exit 1 ;;
+esac
+
+requested_tag="${TAG}"
+
 for attempt in $(seq 1 "${ATTEMPTS}"); do
+	TAG="${requested_tag}"
 	git fetch origin "${BRANCH}"
 	git reset --hard "origin/${BRANCH}"
 
@@ -66,7 +78,7 @@ for attempt in $(seq 1 "${ATTEMPTS}"); do
 	[ -n "${version}" ] || { echo "::error::LucenaSetVersion.cmake printed no version"; exit 1; }
 	tag="v${version}"
 
-	if [ "${TAG}" = "true" ] && git ls-remote --exit-code --tags origin "refs/tags/${tag}" > /dev/null; then
+	if [ "${TAG}" != "false" ] && git ls-remote --exit-code --tags origin "refs/tags/${tag}" > /dev/null; then
 		echo "::error::${tag} already exists"
 		exit 1
 	fi
@@ -92,9 +104,12 @@ for attempt in $(seq 1 "${ATTEMPTS}"); do
 				git add -- "${path}"
 			fi
 		done <<<"${allowed}"
-		git commit -m "${MESSAGE//\{version\}/${version}}"
+		message=(-m "${MESSAGE//\{version\}/${version}}")
+		if [ "${TAG}" = "after-ci" ]; then message+=(-m "Release-Version: ${version}"); fi
+		git commit "${message[@]}"
 	else
 		echo "The version is already ${version}; nothing to commit"
+		if [ "${TAG}" = "after-ci" ]; then TAG=true; fi
 	fi
 
 	if [ "${TAG}" = "true" ]; then
@@ -108,6 +123,7 @@ for attempt in $(seq 1 "${ATTEMPTS}"); do
 	if [ "${DRY_RUN}" = "true" ]; then
 		tagged=""
 		if [ "${TAG}" = "true" ]; then tagged=" and tag it ${tag}"; fi
+		if [ "${TAG}" = "after-ci" ]; then tagged=", to be tagged ${tag} once its tests pass"; fi
 		echo "::notice::Dry run: would push $(git rev-parse --short HEAD) to ${BRANCH}${tagged}"
 		echo "version=${version}"
 		echo "sha=$(git rev-parse HEAD)"
