@@ -8,6 +8,7 @@ endif()
 
 add_executable (lwFixtureTest lwFixtureTest.cpp)
 target_link_libraries (lwFixtureTest PRIVATE lwFixture::lwFixture GTest::gtest_main)
+lucena_target_defaults (lwFixtureTest)
 gtest_discover_tests (lwFixtureTest)
 
 include (LucenaInstallTest)

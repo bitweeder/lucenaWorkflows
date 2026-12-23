@@ -26,15 +26,19 @@ else()
 	set (LWF_VERSION ${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${PROJECT_VERSION_PATCH})
 endif()
 
+list (APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../cmake")
+
+include (LucenaFlagDefaults)
+
 project ("lwFixture"
 	VERSION ${LWF_VERSION}
 	DESCRIPTION "lucenaWorkflows test fixture"
 	LANGUAGES CXX)
 
-list (APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../cmake")
-
 include (LucenaProject)
 lucena_project_defaults (CXX_STANDARD 20)
+
+include (LucenaTargetDefaults)
 
 include (LucenaVersion)
 lucena_generate_files ("${PROJECT_SOURCE_DIR}")
@@ -62,6 +66,8 @@ else()
 	add_library (lwFixture STATIC src/lwFixture.cpp)
 	target_compile_definitions (lwFixture PUBLIC LWF_COMPILED=1)
 	set (LWF_SCOPE PUBLIC)
+	#	It’s packaged, so its objects have to suit any linker.
+	lucena_target_defaults (lwFixture NO_LTO)
 endif()
 
 add_library (lwFixture::lwFixture ALIAS lwFixture)
