@@ -20,6 +20,8 @@
 #     dry runs and refusals, against a local bare remote
 #   - actions/merged-pr/merged-pr.sh and actions/tested-run/tested-run.sh,
 #     against a stub `gh`
+#   - actions/tested-branch/tested-branch.sh, in a repository with real merges
+#     and bumps, against a stub `gh`
 #   - bump-version.yml’s Choose Bump step for each event (`run-step.py`), and
 #     that changes.yml defers exactly the merges it bumps
 #   - tag-merge.yml’s steps, against a local bare remote, and
@@ -222,7 +224,7 @@ chmod +x "${stub}/gh"
 
 merge_sha="1111111111111111111111111111111111111111"
 other_sha="2222222222222222222222222222222222222222"
-pulls='[{"number": 7, "merge_commit_sha": "'"${merge_sha}"'", "base": {"sha": "'"${other_sha}"'"},
+pulls='[{"number": 7, "merge_commit_sha": "'"${merge_sha}"'", "base": {"sha": "'"${other_sha}"'"}, "head": {"sha": "3333"},
 	"labels": [{"name": "version:minor"}, {"name": "docs"}]}]'
 
 merged_pr() {
@@ -235,6 +237,7 @@ calls() { [ -f "${work}/stub.log" ] && wc -l < "${work}/stub.log" || echo 0; }
 
 expect "merged-pr: match" 0 '^labels=\["version:minor","docs"\]$' merged_pr SHA="${merge_sha}" ACTOR=someone STUB_PULLS="${pulls}"
 expect "merged-pr: match gives number and base" 0 "^base=${other_sha}\$" merged_pr SHA="${merge_sha}" ACTOR=someone STUB_PULLS="${pulls}"
+expect "merged-pr: match gives the head" 0 '^head=3333$' merged_pr SHA="${merge_sha}" ACTOR=someone STUB_PULLS="${pulls}"
 expect "merged-pr: another merge commit" 0 '^found=false$' merged_pr SHA="${other_sha}" ACTOR=someone STUB_PULLS="${pulls}"
 expect "merged-pr: retried" 0 '^3$' calls
 expect "merged-pr: no pull requests" 0 '^found=false$' merged_pr SHA="${merge_sha}" ACTOR=someone STUB_PULLS='[]'
@@ -273,7 +276,7 @@ if python3 -c 'import yaml' 2> /dev/null; then
 	expect "choose: manual needs a part" 1 'needs bump' choose EVENT=workflow_dispatch REQUESTED=
 
 	defer() {
-		env -i PATH="${PATH}" HOME="${HOME}" DEFAULT_BUMP=patch TESTED_RUN= CLASSIFIED= CODE= FOUND= NUMBER= LABELS= "$@" \
+		env -i PATH="${PATH}" HOME="${HOME}" DEFAULT_BUMP=patch TAG_LABELED=false TESTED_RUN= BRANCH_RUN= CLASSIFIED= CODE= FOUND= NUMBER= LABELS= "$@" \
 			python3 "${root}/tests/run-step.py" "${root}/.github/workflows/changes.yml" classify "Check for a Version Bump"
 	}
 
@@ -283,6 +286,14 @@ if python3 -c 'import yaml' 2> /dev/null; then
 	expect "defer: docs-only skips" 0 'output: code=false' defer CLASSIFIED=true CODE=false
 	expect "defer: tag or manual run runs the tests" 0 'output: code=true' defer CLASSIFIED=false
 	expect "defer: tested tag skips the tests" 0 'output: code=false' defer CLASSIFIED=false TESTED_RUN=42
+
+	merged=(CLASSIFIED=true CODE=true FOUND=true NUMBER=7)
+	expect "defer: tested branch, no label" 0 'output: code=false' defer "${merged[@]}" 'LABELS=[]' DEFAULT_BUMP=none BRANCH_RUN=9
+	expect "defer: tested branch isn’t a deferral" 0 'output: deferred=false' defer "${merged[@]}" 'LABELS=[]' DEFAULT_BUMP=none BRANCH_RUN=9
+	expect "defer: tested branch, version:none" 0 'output: code=false' defer "${merged[@]}" 'LABELS=["version:none"]' BRANCH_RUN=9
+	expect "defer: tested branch, bump commit" 0 'output: code=false' defer CLASSIFIED=true CODE=true FOUND=false BRANCH_RUN=9
+	expect "defer: tested branch, but a bump follows" 0 'output: deferred=true' defer "${merged[@]}" 'LABELS=[]' BRANCH_RUN=9
+	expect "defer: untested branch" 0 'output: code=true' defer "${merged[@]}" 'LABELS=[]' DEFAULT_BUMP=none
 
 	merge=(EVENT=push PR_FOUND=true PR_NUMBER=7 BEFORE=aaa SHA=bbb)
 	expect "choose: patch label" 0 'output: level=patch' choose "${merge[@]}" 'PR_LABELS=["version:patch"]' DEFAULT_BUMP=none
@@ -304,6 +315,21 @@ if python3 -c 'import yaml' 2> /dev/null; then
 			bumped="$(choose "${merge[@]}" "PR_LABELS=${label_set}" DEFAULT_BUMP="${default}" | sed -n 's/^output: bump=//p')"
 			expect "defer agrees with bump: ${default} ${label_set}" 0 "output: deferred=${bumped}\$" \
 				defer CLASSIFIED=true CODE=true FOUND=true NUMBER=7 "LABELS=${label_set}" DEFAULT_BUMP="${default}"
+		done
+	done
+
+	# The same for a docs-only merge with `tag-labeled`: `bump-version.yml`
+	# drops one it classifies, so only an unclassified bump goes through.
+	for default in patch none; do
+		for label_set in '[]' '["version:none"]' '["version:patch"]' '["version:none","version:patch"]'; do
+			plan="$(choose "${merge[@]}" "PR_LABELS=${label_set}" DEFAULT_BUMP="${default}" TAG_LABELED=true)"
+			bumped=false
+			if grep -q '^output: classify=false' <<<"${plan}"; then bumped=true; fi
+			docs=(CLASSIFIED=true CODE=false FOUND=true NUMBER=7 "LABELS=${label_set}" DEFAULT_BUMP="${default}")
+			expect "defer agrees with bump, docs-only: ${default} ${label_set}" 0 "output: deferred=${bumped}\$" \
+				defer "${docs[@]}" TAG_LABELED=true
+			expect "defer: docs-only never tested: ${default} ${label_set}" 0 'output: code=false' defer "${docs[@]}" TAG_LABELED=true
+			expect "defer: docs-only without tag-labeled: ${default} ${label_set}" 0 'output: deferred=false' defer "${docs[@]}"
 		done
 	done
 else
@@ -373,6 +399,118 @@ expect "tested-run: no version file" 0 '^run-id=42$' tested TAG=v1.2.4 VERSION_F
 git checkout -qb elsewhere
 git commit -q --allow-empty -m elsewhere
 expect "tested-run: not on main" 1 "isn't on main" tested
+
+#	tested-branch.sh: a repository whose main branch has a merge and its bump,
+#	and a stub `gh` that serves STUB_PULLS, STUB_TREE (the branch’s last
+#	commit’s), STUB_RUNS and STUB_JOBS, or fails for a URL matching STUB_FAIL
+
+branch_stub="${work}/branch-stub"
+mkdir -p "${branch_stub}"
+cat > "${branch_stub}/gh" <<'STUB'
+#!/usr/bin/env bash
+filter=.
+url=
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--jq) filter="$2"; shift ;;
+		repos/*) url="$1" ;;
+	esac
+	shift
+done
+if [ -n "${STUB_FAIL:-}" ] && [[ "${url}" == *${STUB_FAIL}* ]]; then exit 1; fi
+case "${url}" in
+	*/commits/*/pulls) body="${STUB_PULLS}" ;;
+	*/git/commits/"${STUB_HEAD}") body="{\"tree\":{\"sha\":\"${STUB_TREE}\"}}" ;;
+	*/jobs\?*) body="${STUB_JOBS}" ;;
+	*/runs\?head_sha="${STUB_HEAD}"*) body="${STUB_RUNS}" ;;
+	*) echo "unexpected: ${url}" >&2; exit 1 ;;
+esac
+jq -r "${filter}" <<<"${body}"
+STUB
+chmod +x "${branch_stub}/gh"
+
+repo="${work}/branch"
+new_repo "${repo}"
+cd "${repo}"
+echo 1.2.3 > VERSION
+echo one > code.txt
+git add .
+git commit -qm start
+git checkout -qb develop
+echo two > code.txt
+git commit -qam change
+branch_head="$(git rev-parse HEAD)"
+branch_tree="$(git rev-parse 'HEAD^{tree}')"
+git checkout -q main
+git merge -q --no-ff -m "Merge #7" develop
+merge_commit="$(git rev-parse HEAD)"
+
+branch_pulls="[{\"number\": 7, \"merge_commit_sha\": \"${merge_commit}\", \"base\": {\"sha\": \"b\"},
+	\"head\": {\"sha\": \"${branch_head}\"}, \"labels\": []}]"
+branch_runs='{"workflow_runs":[{"id":40,"path":".github/workflows/other.yml","event":"push"},{"id":41,"path":".github/workflows/develop.yml","event":"push"}]}'
+app='ACTOR=lucena-release[bot]'
+
+branch() {
+	env PATH="${branch_stub}:${PATH}" GH_REPO=o/r ACTOR=someone ATTEMPTS=1 DELAY=0 \
+		WORKFLOW=.github/workflows/develop.yml VERSION_FILE=VERSION \
+		SET_VERSION="${root}/cmake/LucenaSetVersion.cmake" STUB_PULLS="${branch_pulls}" \
+		STUB_HEAD="${branch_head}" STUB_TREE="${branch_tree}" STUB_RUNS="${branch_runs}" STUB_JOBS="${jobs_ok}" "$@" \
+		bash "${root}/actions/tested-branch/tested-branch.sh"
+}
+
+expect "tested-branch: merge" 0 '^run-id=41$' branch
+expect "tested-branch: direct push" 0 '^run-id=$' branch STUB_PULLS='[]'
+expect "tested-branch: main had moved on" 0 'differs from its branch' branch STUB_TREE="${merge_sha}"
+expect "tested-branch: no run, as for a fork" 0 'No passing run' branch STUB_RUNS='{"workflow_runs":[]}'
+expect "tested-branch: another event’s run" 0 '^run-id=$' branch \
+	STUB_RUNS='{"workflow_runs":[{"id":41,"path":".github/workflows/develop.yml","event":"pull_request"}]}'
+expect "tested-branch: failed run" 0 '^run-id=$' branch \
+	STUB_JOBS='{"jobs":[{"name":"lint / Lint","conclusion":"success"},{"name":"CI Result","conclusion":"failure"}]}'
+expect "tested-branch: skipped run" 0 '^run-id=$' branch \
+	STUB_JOBS='{"jobs":[{"name":"lint","conclusion":"skipped"},{"name":"CI Result","conclusion":"success"}]}'
+for url in /pulls /git/commits/ head_sha /jobs; do
+	expect "tested-branch: API failure (${url})" 0 '^run-id=$' branch STUB_FAIL="${url}"
+done
+expect "tested-branch: a bot’s merge isn’t a bump" 0 '^run-id=$' branch "${app}"
+
+# bump <message> <file> <text>...: a new commit on the merge
+bump() {
+	git reset -q --hard "${merge_commit}"
+	local message="$1"
+	shift
+	while [ $# -gt 0 ]; do echo "$2" > "$1"; shift 2; done
+	git add .
+	git commit -qm "${message}"
+}
+
+bump "Bump version to 1.2.4 (#7)" VERSION 1.2.4
+expect "tested-branch: bump commit" 0 '^run-id=41$' branch "${app}"
+expect "tested-branch: a person’s version change" 0 '^run-id=$' branch
+expect "tested-branch: bump without a version file" 0 '^run-id=$' branch "${app}" VERSION_FILE=
+expect "tested-branch: unreadable version file" 0 '^run-id=$' branch "${app}" VERSION_FILE=code.txt
+git commit -q --allow-empty -m "Bump again"
+expect "tested-branch: empty bot commit" 0 'changes nothing' branch "${app}"
+echo 1.2.5 > VERSION
+git commit -qam "Bump version to 1.2.5"
+expect "tested-branch: bump on a bump" 0 'No pull request merged' branch "${app}"
+bump "Bump version to 1.2.4 (#7)" VERSION 1.2.4 extra.txt x
+expect "tested-branch: bump with another file" 0 'changes extra\.txt' branch "${app}"
+bump "Bump version to 1.3.0 (#7)"$'\n\n'"Release-Version: 1.3.0" VERSION 1.3.0
+expect "tested-branch: release commit" 0 'is a release' branch "${app}"
+
+#	A `.cmake` version file, whose generated files may change too.
+git reset -q --hard "${merge_commit}"
+mkdir cmake
+printf '%s\n' '#' 'set (PROJECT_VERSION_MAJOR 1)' 'set (PROJECT_VERSION_MINOR 2)' 'set (PROJECT_VERSION_PATCH 4)' \
+	'set (PROJECT_VERSION_TWEAK 0)' 'set (LUCENA_GENERATED_FILES "v.in" "generated.hpp")' > cmake/Version.cmake
+echo generated > generated.hpp
+git add .
+git commit -qm bump
+expect "tested-branch: bump with a generated file" 0 '^run-id=41$' branch "${app}" VERSION_FILE=cmake/Version.cmake
+echo template > v.in
+git add .
+git commit -q --amend -m bump
+expect "tested-branch: bump that changes a template" 0 'changes v\.in' branch "${app}" VERSION_FILE=cmake/Version.cmake
 
 #	tag-merge.yml and draft-release.yml
 

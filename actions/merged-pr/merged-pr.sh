@@ -20,7 +20,8 @@
 #
 # Prints, in the form `$GITHUB_OUTPUT` takes:
 #   found=true|false
-#   number=<n>, labels=<JSON array of names>, base=<base SHA>   when found
+#   number=<n>, labels=<JSON array of names>, base=<base SHA>,
+#   head=<the branch’s last commit>   when found
 #
 # A push by a bot (an actor ending in `[bot]`, such as the release App’s bump
 # and release commits) never merges a pull request, so it answers
@@ -54,12 +55,13 @@ for attempt in $(seq 1 "${ATTEMPTS}"); do
 	if pr="$(gh api "repos/${GH_REPO}/commits/${SHA}/pulls" --jq \
 		"[.[] | select(.merge_commit_sha == \"${SHA}\")][0]
 			| select(. != null)
-			| {number, labels: [.labels[].name], base: .base.sha}" 2> /dev/null)"; then
+			| {number, labels: [.labels[].name], base: .base.sha, head: .head.sha}" 2> /dev/null)"; then
 		if [ -n "${pr}" ]; then
 			echo "found=true"
 			echo "number=$(jq -r .number <<<"${pr}")"
 			echo "labels=$(jq -c .labels <<<"${pr}")"
 			echo "base=$(jq -r .base <<<"${pr}")"
+			echo "head=$(jq -r .head <<<"${pr}")"
 			exit 0
 		fi
 

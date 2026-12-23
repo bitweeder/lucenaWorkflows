@@ -1,0 +1,48 @@
+# Lucena Workflows
+# “actions/tested-branch/action.yml”
+# Copyright © 2026 Lucena
+# All Rights Reserved
+#
+# This file is distributed under the University of Illinois Open Source
+# License. See LICENSE.md for details.
+#
+# On the main branch, finds the run that already tested the same files on the
+# pull request’s branch, with `tested-branch.sh` beside this file (which lists
+# the conditions), so a merge, or the version bump after it, needn’t be tested
+# again. Used by `changes.yml`; the checkout must be of the pushed commit, with
+# full history. The job needs `contents: read`, `pull-requests: read` and
+# `actions: read`, and CMake on the runner.
+
+name: Tested Branch
+description: Find the run that already tested a merge’s files on its branch
+
+inputs:
+  workflow:
+    description: "The workflow that tests branches, e.g. `.github/workflows/develop.yml`"
+    required: true
+  version-file:
+    description: "The version file; without it, a version bump is always tested"
+    required: false
+    default: ""
+
+outputs:
+  run-id:
+    description: "The run’s ID; empty when the commit still needs testing"
+    value: ${{ steps.find.outputs.run-id }}
+
+runs:
+  using: composite
+  steps:
+  - name: Find Tested Branch
+    id: find
+    shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ACTOR: ${{ github.actor }}
+      WORKFLOW: ${{ inputs.workflow }}
+      VERSION_FILE: ${{ inputs.version-file }}
+    run: |
+      set -euo pipefail
+      SET_VERSION="${GITHUB_ACTION_PATH}/../../cmake/LucenaSetVersion.cmake" \
+        bash "${GITHUB_ACTION_PATH}/tested-branch.sh" | tee -a "${GITHUB_OUTPUT}"
