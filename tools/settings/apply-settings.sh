@@ -431,11 +431,13 @@ apply_ruleset() {
 if [ "${labels}" = "true" ]; then
 	echo "Labels"
 	run gh label create "version:major" --repo "${repo}" --force \
-		--color "b60205" --description "Merging bumps the major version"
+		--color "b60205" --description "Release a new major version when this merges"
 	run gh label create "version:minor" --repo "${repo}" --force \
-		--color "fbca04" --description "Merging bumps the minor version"
+		--color "fbca04" --description "Release a new minor version when this merges"
+	run gh label create "version:patch" --repo "${repo}" --force \
+		--color "0e8a16" --description "Release a new patch version when this merges"
 	run gh label create "version:none" --repo "${repo}" --force \
-		--color "c5def5" --description "Merging leaves the version alone"
+		--color "c5def5" --description "Leave the version alone when this merges"
 fi
 
 if [ "${rulesets_allowed}" = "false" ] \

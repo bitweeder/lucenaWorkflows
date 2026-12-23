@@ -14,6 +14,12 @@
 # starts the caller’s tag CI (the matrix, the packages and
 # `draft-release.yml`’s draft, which the maintainer reviews and publishes).
 #
+# With `tag-after-ci`, a release that needs a version commit isn’t tagged here:
+# the commit’s message gets a `Release-Version: X.Y.Z` line, and the caller’s
+# main-branch run tags it once its tests pass, with `tag-merge.yml`. When the
+# version is already the current one there’s nothing to commit, so it’s tagged
+# at once; the caller’s tag run tests the commit if the main branch hasn’t.
+#
 #   on:
 #     workflow_dispatch:
 #       inputs:
@@ -67,6 +73,10 @@ on:
         description: "The branch to release from"
         type: string
         default: main
+      tag-after-ci:
+        description: "Leave tagging a new version commit to `tag-merge.yml`, once its tests pass"
+        type: boolean
+        default: false
     secrets:
       app-client-id:
         required: true
@@ -87,6 +97,7 @@ jobs:
       with:
         client-id: ${{ secrets.app-client-id }}
         private-key: ${{ secrets.app-private-key }}
+        permission-contents: write
 
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
@@ -103,7 +114,7 @@ jobs:
         version: ${{ inputs.version }}
         branch: ${{ inputs.main-branch }}
         message: "Set version to {version}"
-        tag: "true"
+        tag: ${{ inputs.tag-after-ci && 'after-ci' || 'true' }}
         dry-run: ${{ inputs.dry-run }}
         attempts: "1"
 

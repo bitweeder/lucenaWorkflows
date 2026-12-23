@@ -1,0 +1,54 @@
+# Lucena Workflows
+# “actions/tested-run/action.yml”
+# Copyright © 2026 Lucena
+# All Rights Reserved
+#
+# This file is distributed under the University of Illinois Open Source
+# License. See LICENSE.md for details.
+#
+# On a tag, finds a run of the calling workflow on the main branch that
+# already tested the tagged commit, with `tested-run.sh` beside this file, so
+# the tag’s own run needn’t test it again. Used by `changes.yml`; the
+# checkout must be of the tag, with full history. The job needs
+# `actions: read`, and CMake on the runner.
+
+name: Tested Run
+description: Find the main-branch run that already tested a tagged commit
+
+inputs:
+  main-branch:
+    description: "The branch releases come from"
+    required: false
+    default: main
+  version-file:
+    description: "The version file the tag must match; empty skips the check"
+    required: false
+    default: ""
+  packages:
+    description: "`true` if the run must still have its `package-*` artifacts"
+    required: false
+    default: "false"
+
+outputs:
+  run-id:
+    description: "The run’s ID; empty when the commit still needs testing"
+    value: ${{ steps.find.outputs.run-id }}
+
+runs:
+  using: composite
+  steps:
+  - name: Find Tested Run
+    id: find
+    shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      WORKFLOW_REF: ${{ github.workflow_ref }}
+      MAIN: ${{ inputs.main-branch }}
+      VERSION_FILE: ${{ inputs.version-file }}
+      PACKAGES: ${{ inputs.packages }}
+    run: |
+      set -euo pipefail
+      SET_VERSION="${GITHUB_ACTION_PATH}/../../cmake/LucenaSetVersion.cmake" \
+        bash "${GITHUB_ACTION_PATH}/tested-run.sh" | tee -a "${GITHUB_OUTPUT}"

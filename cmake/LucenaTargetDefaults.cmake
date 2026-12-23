@@ -19,8 +19,14 @@
 
 	Include it after `project()`, since it checks the toolchain, and call the
 	function for each target that builds code. The warnings go on top of the
-	usual base set, which the caller gives: `/W4` for MSVC-style front ends,
-	`-Wall` and the like for the others.
+	usual base set, which the caller gives, normally with
+	`target_compile_options (<target> PRIVATE ${LUCENA_BASE_OPTIONS})`.
+
+	`LUCENA_BASE_OPTIONS` holds, by front end:
+	- MSVC-style (MSVC and clang-cl): `/W4`; `/utf-8`, without which MSVC reads
+	  sources in the system code page; and `/Zc:__cplusplus`, without which
+	  `__cplusplus` stays at `199711L`
+	- GNU-style (GCC, Clang and Apple Clang): `-Wall` and `-pedantic`
 
 	Each setting reaches the compiler once. Under Xcode it’s the native build
 	setting (`XCODE_ATTRIBUTE_*`), so it shows as such in Build Settings; with
@@ -105,6 +111,18 @@
 #]]
 
 include_guard (GLOBAL)
+
+#	Keyed on the front end, not the compiler ID: clang-cl’s ID is `Clang`, but it
+#	takes MSVC-style options and reads `-Wall` as `-Weverything`, and Apple
+#	Clang’s is `AppleClang`, which a test for `Clang` misses.
+set (
+	LUCENA_BASE_OPTIONS
+		$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/utf-8>
+		$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/Zc:__cplusplus>
+		$<$<CXX_COMPILER_FRONTEND_VARIANT:MSVC>:/W4>
+		$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-Wall>
+		$<$<CXX_COMPILER_FRONTEND_VARIANT:GNU>:-pedantic>
+)
 
 include (CheckCXXSymbolExists)
 include (CheckIPOSupported)

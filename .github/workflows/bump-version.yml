@@ -9,14 +9,22 @@
 #
 # Reusable workflow: bumps the project’s version when a pull request is
 # merged into the main branch, and commits it with the regenerated files that
-# carry it (see `cmake/LucenaSetVersion.cmake`). The patch number goes up
-# unless the pull request has one of these labels:
-#   version:major   bump the major version
-#   version:minor   bump the minor version
+# carry it (see `cmake/LucenaSetVersion.cmake`). The pull request’s label says
+# which part goes up:
+#   version:major   the major version
+#   version:minor   the minor version
+#   version:patch   the patch version
 #   version:none    leave the version alone
-# A merge that changes only documentation (the repository’s
-# `.github/docs-only.txt`) leaves the version alone too. Releases set their
-# version through `tag-release.yml` instead.
+# If it has several, `none` wins, then the largest. Without one,
+# `default-bump` applies: `patch`, unless the caller says otherwise. A merge
+# that changes only documentation (the repository’s `.github/docs-only.txt`)
+# leaves the version alone too.
+#
+# With `tag-labeled`, a label also asks for a release, even of a docs-only
+# merge: the bump commit’s message gets a `Release-Version: X.Y.Z` line, and
+# the caller’s main-branch run tags the commit once its tests pass, with
+# `tag-merge.yml`. An unlabeled merge is never released. `tag-release.yml`
+# cuts a release by hand. Give `changes.yml` the same `default-bump`.
 #
 # The caller runs on pushes to the main branch. A push that merged a pull
 # request (found through the API by `actions/merged-pr`, as `changes.yml`
@@ -86,6 +94,14 @@ on:
         description: "For a manual run (`workflow_dispatch`): major, minor or patch"
         type: string
         default: ""
+      default-bump:
+        description: "What to do with an unlabeled pull request: patch, minor, major or none"
+        type: string
+        default: patch
+      tag-labeled:
+        description: "Mark the bump of a labeled pull request for `tag-merge.yml` to release"
+        type: boolean
+        default: false
     secrets:
       app-client-id:
         required: true
@@ -116,11 +132,14 @@ jobs:
     #                        branch was at the merge, which can only turn a
     #                        docs-only merge into a bump, never the reverse)
     #   workflow_dispatch    the `bump` input, without classifying anything
+    # A label that asks for a release isn’t classified either.
     - name: Choose Bump
       id: plan
       env:
         EVENT: ${{ github.event_name }}
         REQUESTED: ${{ inputs.bump }}
+        DEFAULT_BUMP: ${{ inputs.default-bump }}
+        TAG_LABELED: ${{ inputs.tag-labeled }}
         PR_FOUND: ${{ steps.pr.outputs.found }}
         PR_NUMBER: ${{ steps.pr.outputs.number }}
         PR_LABELS: ${{ steps.pr.outputs.labels }}
@@ -154,6 +173,7 @@ jobs:
             out bump true
             out level "${REQUESTED}"
             out classify false
+            out tag false
             out suffix ""
             exit 0
             ;;
@@ -163,15 +183,29 @@ jobs:
         esac
 
         has() { jq -e --arg l "$1" 'index($l) != null' <<<"${labels}" > /dev/null; }
+        labeled=true
         if has "version:none"; then skip "#${number} is labeled version:none"
         elif has "version:major"; then level="major"
         elif has "version:minor"; then level="minor"
-        else level="patch"
+        elif has "version:patch"; then level="patch"
+        else
+          labeled=false
+          case "${DEFAULT_BUMP}" in
+            major | minor | patch) level="${DEFAULT_BUMP}" ;;
+            none) skip "#${number} has no version label" ;;
+            *) echo "::error::default-bump must be patch, minor, major or none, not '${DEFAULT_BUMP}'"; exit 1 ;;
+          esac
         fi
 
         out bump true
         out level "${level}"
-        out classify true
+        if [ "${labeled}" = "true" ] && [ "${TAG_LABELED}" = "true" ]; then
+          out classify false
+          out tag after-ci
+        else
+          out classify true
+          out tag false
+        fi
         out base "${base}"
         out head "${head}"
         out suffix " (#${number})"
@@ -183,6 +217,7 @@ jobs:
       with:
         client-id: ${{ secrets.app-client-id }}
         private-key: ${{ secrets.app-private-key }}
+        permission-contents: write
 
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       if: steps.plan.outputs.bump == 'true'
@@ -214,5 +249,6 @@ jobs:
         bump: ${{ steps.plan.outputs.level }}
         branch: ${{ inputs.main-branch }}
         message: "Bump version to {version}${{ steps.plan.outputs.suffix }}"
+        tag: ${{ steps.plan.outputs.tag }}
 
 ...

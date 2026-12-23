@@ -18,13 +18,19 @@
 #     the cases that always run the tests
 #   - actions/version-commit/version-commit.sh: bumps, set versions, tags,
 #     dry runs and refusals, against a local bare remote
-#   - actions/merged-pr/merged-pr.sh, against a stub `gh`
-#   - bump-version.yml’s Choose Bump step for each event (`run-step.py`)
+#   - actions/merged-pr/merged-pr.sh and actions/tested-run/tested-run.sh,
+#     against a stub `gh`
+#   - bump-version.yml’s Choose Bump step for each event (`run-step.py`), and
+#     that changes.yml defers exactly the merges it bumps
+#   - tag-merge.yml’s steps, against a local bare remote, and
+#     draft-release.yml’s, against a stub `gh`
 #   - lint.yml’s hadolint step, against a stub `hadolint`
+#   - tools/check-pins.sh, against a stub `curl`
 #   - tools/settings/apply-settings.sh’s App options and repository settings, as dry runs
 # With `--fixture`, it also configures, builds, tests and packs
 # `tests/fixture` as a header-only and as a compiled library, checks the
-# flags LucenaFlagDefaults and LucenaTargetDefaults give it, and runs
+# flags LucenaFlagDefaults and LucenaTargetDefaults give it, the formatting
+# check and the files LucenaIdeSources lists, and runs
 # `cmake-matrix.yml`’s own steps on it (`run-matrix-steps.py`; GoogleTest is
 # fetched unless FETCHCONTENT_SOURCE_DIR_GOOGLETEST points at a copy).
 # `.github/workflows/self-test.yml` runs it with `--fixture`.
@@ -190,6 +196,12 @@ expect "existing tag refused" 1 'already exists' version_commit MESSAGE="Set ver
 expect "release of current version" 0 'nothing to commit' version_commit VERSION=2.0.0 MESSAGE="x" TAG=false
 expect "bump and version refused" 1 'not both' version_commit BUMP=patch VERSION=3.0.0 MESSAGE="x"
 expect "bad version refused" 1 'X\.Y\.Z' version_commit VERSION=3 MESSAGE="x"
+expect "after-ci: dry run" 0 'to be tagged v2\.0\.1 once its tests pass' version_commit BUMP=patch MESSAGE="Bump version to {version}" TAG=after-ci DRY_RUN=true
+expect "after-ci: committed" 0 '^version=2\.0\.1$' version_commit BUMP=patch MESSAGE="Bump version to {version}" TAG=after-ci
+expect "after-ci: marked" 0 '^Release-Version: 2\.0\.1$' git --git-dir="${remote}" log -1 --format=%b main
+expect "after-ci: not tagged" 1 '' git --git-dir="${remote}" rev-parse -q --verify refs/tags/v2.0.1
+expect "after-ci: current version tagged at once" 0 'Tagged v2\.0\.1' version_commit VERSION=2.0.1 MESSAGE=x TAG=after-ci
+expect "bad tag mode refused" 1 'TAG must be' version_commit BUMP=patch MESSAGE=x TAG=maybe
 echo stray > stray.txt
 expect "untracked files refused" 1 'Unexpected changes' version_commit BUMP=patch MESSAGE=x
 rm stray.txt
@@ -238,7 +250,7 @@ if python3 -c 'import yaml' 2> /dev/null; then
 	# GitHub sets every variable in a step’s `env:`, empty if need be.
 	choose() {
 		env -i PATH="${PATH}" HOME="${HOME}" EVENT= REQUESTED= PR_FOUND= PR_NUMBER= \
-			PR_LABELS= BEFORE= SHA= PRT_MERGED= PRT_NUMBER= PRT_LABELS= PRT_BASE= PRT_HEAD= "$@" \
+			DEFAULT_BUMP=patch TAG_LABELED=false PR_LABELS= BEFORE= SHA= PRT_MERGED= PRT_NUMBER= PRT_LABELS= PRT_BASE= PRT_HEAD= "$@" \
 			python3 "${root}/tests/run-step.py" "${root}/.github/workflows/bump-version.yml" bump "Choose Bump"
 	}
 
@@ -257,7 +269,7 @@ if python3 -c 'import yaml' 2> /dev/null; then
 	expect "choose: manual needs a part" 1 'needs bump' choose EVENT=workflow_dispatch REQUESTED=
 
 	defer() {
-		env -i PATH="${PATH}" HOME="${HOME}" CLASSIFIED= CODE= FOUND= NUMBER= LABELS= "$@" \
+		env -i PATH="${PATH}" HOME="${HOME}" DEFAULT_BUMP=patch TESTED_RUN= CLASSIFIED= CODE= FOUND= NUMBER= LABELS= "$@" \
 			python3 "${root}/tests/run-step.py" "${root}/.github/workflows/changes.yml" classify "Check for a Version Bump"
 	}
 
@@ -266,8 +278,219 @@ if python3 -c 'import yaml' 2> /dev/null; then
 	expect "defer: not a merge runs the tests" 0 'output: deferred=false' defer CLASSIFIED=true CODE=true FOUND=false
 	expect "defer: docs-only skips" 0 'output: code=false' defer CLASSIFIED=true CODE=false
 	expect "defer: tag or manual run runs the tests" 0 'output: code=true' defer CLASSIFIED=false
+	expect "defer: tested tag skips the tests" 0 'output: code=false' defer CLASSIFIED=false TESTED_RUN=42
+
+	merge=(EVENT=push PR_FOUND=true PR_NUMBER=7 BEFORE=aaa SHA=bbb)
+	expect "choose: patch label" 0 'output: level=patch' choose "${merge[@]}" 'PR_LABELS=["version:patch"]' DEFAULT_BUMP=none
+	expect "choose: the largest label wins" 0 'output: level=minor' choose "${merge[@]}" 'PR_LABELS=["version:patch","version:minor"]'
+	expect "choose: default none" 0 'no version label; no version bump' choose "${merge[@]}" 'PR_LABELS=["docs"]' DEFAULT_BUMP=none
+	expect "choose: default minor" 0 'output: level=minor' choose "${merge[@]}" 'PR_LABELS=[]' DEFAULT_BUMP=minor
+	expect "choose: bad default" 1 'default-bump must be' choose "${merge[@]}" 'PR_LABELS=[]' DEFAULT_BUMP=some
+	expect "choose: a label doesn’t tag by default" 0 'output: tag=false' choose "${merge[@]}" 'PR_LABELS=["version:minor"]'
+	expect "choose: a label still classifies by default" 0 'output: classify=true' choose "${merge[@]}" 'PR_LABELS=["version:minor"]'
+	expect "choose: a label tags with tag-labeled" 0 'output: tag=after-ci' choose "${merge[@]}" 'PR_LABELS=["version:minor"]' TAG_LABELED=true
+	expect "choose: a release isn’t classified" 0 'output: classify=false' choose "${merge[@]}" 'PR_LABELS=["version:minor"]' TAG_LABELED=true
+	expect "choose: unlabeled never tags" 0 'output: tag=false' choose "${merge[@]}" 'PR_LABELS=[]' TAG_LABELED=true
+	expect "choose: a manual bump never tags" 0 'output: tag=false' choose EVENT=workflow_dispatch REQUESTED=minor TAG_LABELED=true
+
+	# A merge is deferred exactly when it’s bumped, or its tests never run.
+	for default in patch minor major none; do
+		for label_set in '[]' '["docs"]' '["version:none"]' '["version:patch"]' '["version:minor"]' \
+			'["version:major"]' '["version:none","version:patch"]'; do
+			bumped="$(choose "${merge[@]}" "PR_LABELS=${label_set}" DEFAULT_BUMP="${default}" | sed -n 's/^output: bump=//p')"
+			expect "defer agrees with bump: ${default} ${label_set}" 0 "output: deferred=${bumped}\$" \
+				defer CLASSIFIED=true CODE=true FOUND=true NUMBER=7 "LABELS=${label_set}" DEFAULT_BUMP="${default}"
+		done
+	done
 else
 	echo "skipped: Choose Bump (needs Python with PyYAML)"
+fi
+
+#	tested-run.sh, against a stub `gh` serving STUB_RUNS, STUB_JOBS and
+#	STUB_ARTIFACTS (whole API answers), which applies `--jq` as `gh` does
+
+tested_stub="${work}/tested-stub"
+mkdir -p "${tested_stub}"
+cat > "${tested_stub}/gh" <<'STUB'
+#!/usr/bin/env bash
+filter=.
+url=
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--jq) filter="$2"; shift ;;
+		repos/*) url="$1" ;;
+	esac
+	shift
+done
+[ -z "${STUB_FAIL:-}" ] || exit 1
+case "${url}" in
+	*/jobs\?*) body="${STUB_JOBS}" ;;
+	*/artifacts\?*) body="${STUB_ARTIFACTS}" ;;
+	*/runs\?head_sha=*"branch=main"*) body="${STUB_RUNS}" ;;
+	*) echo "unexpected: ${url}" >&2; exit 1 ;;
+esac
+jq -r "${filter}" <<<"${body}"
+STUB
+chmod +x "${tested_stub}/gh"
+
+repo="${work}/tested"
+new_repo "${repo}"
+cd "${repo}"
+echo 1.2.3 > VERSION
+git add VERSION
+git commit -qm release
+git update-ref refs/remotes/origin/main HEAD
+
+run_ok='{"workflow_runs":[{"id":41,"path":".github/workflows/develop.yml","event":"push"},{"id":42,"path":".github/workflows/main.yml","event":"push"}]}'
+jobs_ok='{"jobs":[{"name":"lint / Lint","conclusion":"success"},{"name":"CI Result","conclusion":"success"}]}'
+
+tested() {
+	env PATH="${tested_stub}:${PATH}" TAG=v1.2.3 MAIN=main GH_REPO=o/r VERSION_FILE=VERSION PACKAGES=true \
+		WORKFLOW_REF=o/r/.github/workflows/main.yml@refs/tags/v1.2.3 \
+		SET_VERSION="${root}/cmake/LucenaSetVersion.cmake" STUB_RUNS="${run_ok}" STUB_JOBS="${jobs_ok}" \
+		STUB_ARTIFACTS='{"artifacts":[{"name":"package-linux","expired":false}]}' "$@" \
+		bash "${root}/actions/tested-run/tested-run.sh"
+}
+
+expect "tested-run: found" 0 '^run-id=42$' tested
+expect "tested-run: no run" 0 '^run-id=$' tested STUB_RUNS='{"workflow_runs":[]}'
+expect "tested-run: another workflow’s run" 0 '^run-id=$' tested \
+	STUB_RUNS='{"workflow_runs":[{"id":41,"path":".github/workflows/develop.yml","event":"push"}]}'
+expect "tested-run: failed run" 0 '^run-id=$' tested \
+	STUB_JOBS='{"jobs":[{"name":"lint / Lint","conclusion":"success"},{"name":"CI Result","conclusion":"failure"}]}'
+expect "tested-run: deferred run" 0 '^run-id=$' tested \
+	STUB_JOBS='{"jobs":[{"name":"lint","conclusion":"skipped"},{"name":"CI Result","conclusion":"success"}]}'
+expect "tested-run: expired packages" 0 '^run-id=$' tested STUB_ARTIFACTS='{"artifacts":[{"name":"package-linux","expired":true}]}'
+expect "tested-run: no packages" 0 '^run-id=$' tested STUB_ARTIFACTS='{"artifacts":[{"name":"test-log","expired":false}]}'
+expect "tested-run: packages not needed" 0 '^run-id=42$' tested STUB_ARTIFACTS='{"artifacts":[]}' PACKAGES=false
+expect "tested-run: API failure" 0 '^run-id=$' tested STUB_FAIL=1
+expect "tested-run: wrong version" 1 "doesn't match the source's version 1\.2\.3" tested TAG=v1.2.4
+expect "tested-run: no version file" 0 '^run-id=42$' tested TAG=v1.2.4 VERSION_FILE=
+git checkout -qb elsewhere
+git commit -q --allow-empty -m elsewhere
+expect "tested-run: not on main" 1 "isn't on main" tested
+
+#	tag-merge.yml and draft-release.yml
+
+if python3 -c 'import yaml' 2> /dev/null; then
+	choose_release() {
+		env MAJOR_TAG=false 'ACTOR=lucena-release[bot]' MESSAGE= PR_FOUND= PR_NUMBER=7 PR_LABELS= VERSION_FROM=commit "$@" \
+			python3 "${root}/tests/run-step.py" "${root}/.github/workflows/tag-merge.yml" tag "Choose Release"
+	}
+	release_message=$'Bump version to 1.2.3 (#7)\n\nRelease-Version: 1.2.3'
+	labeled=(VERSION_FROM=tags PR_FOUND=true)
+
+	expect "release: the App’s line" 0 'output: version=1\.2\.3$' choose_release MESSAGE="${release_message}"
+	expect "release: someone else’s line" 0 'output: tag=false' choose_release MESSAGE="${release_message}" ACTOR=someone
+	expect "release: no line" 0 'output: tag=false' choose_release MESSAGE="Bump version to 1.2.3"
+	expect "release: the line has to be alone" 0 'output: tag=false' choose_release MESSAGE="See Release-Version: 1.2.3"
+	expect "release: patch label" 0 'output: level=patch' choose_release "${labeled[@]}" 'PR_LABELS=["version:patch"]'
+	expect "release: no label" 0 'output: tag=false' choose_release "${labeled[@]}" 'PR_LABELS=["docs"]'
+	expect "release: none label" 0 'output: tag=false' choose_release "${labeled[@]}" 'PR_LABELS=["version:none","version:minor"]'
+	expect "release: not a merge" 0 'output: tag=false' choose_release VERSION_FROM=tags PR_FOUND=false
+	expect "release: major" 0 'output: level=major' choose_release "${labeled[@]}" 'PR_LABELS=["version:major"]'
+	expect "release: major refused with a major tag" 1 'set up by hand' choose_release "${labeled[@]}" 'PR_LABELS=["version:major"]' MAJOR_TAG=true
+
+	remote="${work}/tag-remote.git"
+	repo="${work}/tag"
+	new_repo "${repo}"
+	cd "${repo}"
+	git commit -q --allow-empty -m one
+	git tag -a v2.9.0 -m x
+	git tag -a v2.10.0 -m x
+	git tag -a v2 -m x
+	git commit -q --allow-empty -m two
+	git clone -q --bare "${repo}" "${remote}"
+	git remote add origin "${remote}"
+
+	tag_step() {
+		env GITHUB_REPOSITORY=o/r VERSION= LEVEL= MAJOR_TAG=false "$@" \
+			python3 "${root}/tests/run-step.py" "${root}/.github/workflows/tag-merge.yml" tag "Tag"
+	}
+	remote_commit() { git --git-dir="${remote}" rev-parse "$1^{commit}"; }
+
+	expect "tag: patch" 0 'Tagged .* v2\.10\.1' tag_step LEVEL=patch MAJOR_TAG=true
+	expect "tag: pushed" 0 "^$(git rev-parse HEAD)\$" remote_commit v2.10.1
+	expect "tag: major tag moved" 0 "^$(git rev-parse HEAD)\$" remote_commit v2
+	expect "tag: already released" 0 'already released in v2\.10\.1' tag_step LEVEL=minor MAJOR_TAG=true
+	git commit -q --allow-empty -m three
+	expect "tag: minor" 0 'Tagged .* v2\.11\.0' tag_step LEVEL=minor
+	expect "tag: major tag left alone" 0 "^$(git rev-parse HEAD~1)\$" remote_commit v2
+	git commit -q --allow-empty -m four
+	expect "tag: major" 0 'Tagged .* v3\.0\.0' tag_step LEVEL=major
+	git commit -q --allow-empty -m five
+	expect "tag: given version" 0 'Tagged .* v3\.0\.1\.4' tag_step VERSION=3.0.1.4
+	expect "tag: given version again" 0 'is already on' tag_step VERSION=3.0.1.4
+	expect "tag: given version taken" 1 'already exists' tag_step VERSION=2.10.1
+
+	# The remote rejects the first push, as when another run tags first.
+	git commit -q --allow-empty -m six
+	cat > "${remote}/hooks/pre-receive" <<'HOOK'
+#!/usr/bin/env bash
+[ ! -e raced ] || exit 0
+touch raced
+exit 1
+HOOK
+	chmod +x "${remote}/hooks/pre-receive"
+	expect "tag: rejected push retried" 0 'Push rejected \(attempt 1\)' tag_step LEVEL=patch
+	expect "tag: retried push landed" 0 "^$(git rev-parse HEAD)\$" remote_commit v3.0.1
+
+	# GitHub’s refusal, for an App without the Workflows permission.
+	git commit -q --allow-empty -m seven
+	cat > "${remote}/hooks/pre-receive" <<'HOOK'
+#!/usr/bin/env bash
+echo x >> refusals
+echo 'refusing to allow a GitHub App to create or update workflow `.github/workflows/a.yml` without `workflows` permission'
+exit 1
+HOOK
+	expect "tag: refusal explained" 1 "git tag -a v3\.0\.2 -m 'r 3\.0\.2' $(git rev-parse HEAD)\$" tag_step LEVEL=patch
+	expect "tag: refusal not retried" 0 '^1$' grep -c x "${remote}/refusals"
+	git tag -d v3.0.2 > /dev/null
+	expect "tag: refusal explains the major tag" 1 'git push --force origin refs/tags/v3$' tag_step LEVEL=patch MAJOR_TAG=true
+
+	# The stub answers with STUB_VIEW (`true` for a draft, `false` for a
+	# published release, empty for none), STUB_RELEASES and STUB_TAGS, and logs
+	# what it’s asked to change.
+	draft_stub="${work}/draft-stub"
+	mkdir -p "${draft_stub}"
+	cat > "${draft_stub}/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$1 $2" in
+	"release view") [ -n "${STUB_VIEW}" ] && echo "${STUB_VIEW}" ;;
+	"release list") printf '%s\n' ${STUB_RELEASES} ;;
+	"release "*) echo "gh $*" ;;
+	"api "*) if [[ "$*" == *compare* ]]; then echo "${STUB_STATUS}"; else printf '%s\n' ${STUB_TAGS}; fi ;;
+esac
+STUB
+	chmod +x "${draft_stub}/gh"
+	mkdir -p "${work}/draft/package"
+	cd "${work}/draft"
+	touch package/a.zip
+
+	draft_step() {
+		local step="$1"
+		shift
+		env PATH="${draft_stub}:${PATH}" GITHUB_REF_NAME=v2.10.0 GH_REPO=o/r MAIN=main REQUIRE_PACKAGES=true \
+			STUB_VIEW= STUB_RELEASES= STUB_TAGS= STUB_STATUS=behind "$@" \
+			python3 "${root}/tests/run-step.py" "${root}/.github/workflows/draft-release.yml" release "${step}"
+	}
+	draft() { draft_step "Create Draft Release" "$@"; }
+
+	expect "draft: created with packages" 0 '^gh release create v2\.10\.0 --draft .*--generate-notes .*a\.zip$' draft
+	expect "draft: notes from the last lower release" 0 '--notes-start-tag v2\.9\.0 ' draft \
+		STUB_RELEASES="v2.11.0 v2.9.0 v2.1.0" STUB_TAGS="v2.9.5"
+	expect "draft: notes from the last lower tag" 0 '--notes-start-tag v2\.9\.5 ' draft \
+		STUB_TAGS="v2 v2.10.0 v2.10.1 v2.9.5 v2.9.0 v3"
+	expect "draft: first version" 0 'Notes start from the beginning' draft STUB_TAGS="v2 v2.10.0"
+	expect "draft: existing draft updated" 0 '^gh release upload v2\.10\.0 --clobber ' draft STUB_VIEW=true
+	expect "draft: published release left alone" 0 'already published' draft STUB_VIEW=false
+	rm package/a.zip
+	expect "draft: packages missing" 1 'No package artifacts' draft
+	expect "draft: packages not needed" 0 '^gh release create v2\.10\.0 ' draft REQUIRE_PACKAGES=false
+	expect "draft: tag on main" 0 '' draft_step "Check Branch"
+	expect "draft: tag not on main" 1 "isn't on main" draft_step "Check Branch" STUB_STATUS=diverged
+else
+	echo "skipped: tag-merge.yml and draft-release.yml (need Python with PyYAML)"
 fi
 
 #	lint.yml’s hadolint step: which files it checks
@@ -308,6 +531,51 @@ STUB
 else
 	echo "skipped: hadolint (needs Python with PyYAML)"
 fi
+
+#	check-pins.sh, with canned answers from the registries
+
+pins="${work}/pins"
+mkdir -p "${pins}/bin" "${pins}/tools"
+cat > "${pins}/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+digest="sha256:$(printf 'a%.0s' {1..64})"
+case "${!#}" in
+	*/repos/example/tool/*)
+		printf '[{"tag_name": "v1.10.0", "draft": false, "prerelease": false, "published_at": "2026-01-01T00:00:00Z", "assets": [{"name": "tool-1.10.0", "digest": "%s"}]}, {"tag_name": "v1.9.0", "draft": false, "prerelease": false, "published_at": "2025-01-01T00:00:00Z", "assets": []}]' "${digest}" ;;
+	*/pypi/other/json)
+		echo '{"releases": {"22.1.8": [{"yanked": false, "upload_time_iso_8601": "2026-01-01T00:00:00.5Z"}], "23.0.0": [{"yanked": false, "upload_time_iso_8601": "2026-02-01T00:00:00.5Z"}]}}' ;;
+	*) exit 22 ;;
+esac
+STUB
+chmod +x "${pins}/bin/curl"
+printf 'uses: v9.9.9\nTOOL_VERSION: "v1.9.0"\n' > "${pins}/ci.yml"
+echo 'pip install other==22.1.8' > "${pins}/install.txt"
+
+# check_pins <pins.conf’s text> [<arguments>...]
+check_pins() {
+	printf '%s\n' "$1" > "${pins}/tools/pins.conf"
+	shift
+	env -u GH_TOKEN -u GITHUB_TOKEN PATH="${pins}/bin:${PATH}" \
+		bash "${root}/tools/check-pins.sh" --conf "${pins}/tools/pins.conf" "$@"
+}
+
+pinned_tool='tool github example/tool pinned=ci.yml:TOOL_VERSION'
+expect "pins: a pinned tool that’s behind" 1 '^tool +1\.9\.0 +1\.10\.0 +UPDATE$' check_pins "${pinned_tool}"
+expect "pins: a pinned tool that’s current, and a new major" 0 '^other +22\.1\.8 +22\.1\.8 +ok \(23\.0\.0 is a new major\)$' \
+	check_pins 'other pypi other major=22 pinned=install.txt:other=='
+expect "pins: pinned file missing" 4 'nowhere\.yml is missing' check_pins 'tool github example/tool pinned=nowhere.yml:TOOL_VERSION'
+expect "pins: pinned text missing" 4 "no version follows 'NOTHING'" check_pins 'tool github example/tool pinned=ci.yml:NOTHING'
+expect "pins: pinned takes no digests" 4 'without .arm64. or .amd64.' check_pins "${pinned_tool} arm64=tool-{version}"
+expect "pins: failed lookup without a record" 3 'NOTHING RECORDED' check_pins 'gone github example/gone'
+expect "pins: failed lookup of a pinned tool" 2 'keeping recorded' check_pins 'gone github example/gone pinned=ci.yml:TOOL_VERSION'
+expect "pins: an empty list" 4 'lists no tools' check_pins '# nothing'
+expect "pins: --write records versions and digests" 1 '^tool +- +1\.10\.0 +UPDATE$' \
+	check_pins $'tool github example/tool arm64=tool-{version}\nother pypi other pinned=install.txt:other==' --write
+expect "pins: the record" 0 '^TOOL_SHA256_ARM64=a{64},TOOL_VERSION=1\.10\.0,$' \
+	bash -c "grep -v '^#\|^CHECKED_AT' '${pins}/tools/.pins.lock' | tr '\n' ','"
+expect "pins: recorded, so current" 0 '^tool +1\.10\.0 +1\.10\.0 +ok$' check_pins 'tool github example/tool arm64=tool-{version}'
+expect "pins: --offline" 0 '^tool +1\.10\.0 +- +recorded$' check_pins 'tool github example/tool arm64=tool-{version}' --offline
+expect "pins: this repository’s list is valid" 0 'googletest +[0-9.]+ +- +recorded' bash "${root}/tools/check-pins.sh" --offline
 
 #	apply-settings.sh, as dry runs against a stub `gh` that knows one App
 
@@ -500,6 +768,54 @@ if [ "${1:-}" = "--fixture" ]; then
 	expect "target defaults: not for GoogleTest" 0 '' lacks_option LIBRARY gtest-all.cc ' -ffunction-sections '
 	expect "target defaults: LTO" 0 ' -flto' compile_command LIBRARY lwFixtureTest.cpp
 	expect "target defaults: NO_LTO" 0 '' lacks_option LIBRARY lwFixture.cpp ' -flto'
+
+	expect "base options" 0 ' -Wall -pedantic ' compile_command LIBRARY lwFixtureTest.cpp
+	expect "base options: only where asked for" 0 '' lacks_option LIBRARY lwFixture.cpp ' -Wall '
+	# What `lucena_discover_tests` passes on, with a stand-in for CMake’s own
+	# function: where that writes the timeout differs between CMake versions.
+	cat > "${work}/discover.cmake" <<'SCRIPT'
+include ("${MODULE}")
+function (gtest_discover_tests)
+	message ("passed: ${ARGN}")
+endfunction()
+lucena_discover_tests (${ARGS})
+SCRIPT
+	discover() { cmake "-DMODULE=${root}/cmake/LucenaGoogleTest.cmake" "-DARGS=$1" -P "${work}/discover.cmake"; }
+	expect "discovery: 60 seconds by default" 0 '^passed: t;TEST_PREFIX;p\.;DISCOVERY_TIMEOUT;60$' discover 't;TEST_PREFIX;p.'
+	expect "discovery: a caller’s own timeout wins" 0 '^passed: t;DISCOVERY_TIMEOUT;5$' discover 't;DISCOVERY_TIMEOUT;5'
+	expect "discovery: arguments are passed on" 0 'lwf\.' ctest --test-dir "${work}/fixture-LIBRARY" -N
+
+	if command -v clang-format > /dev/null; then
+		expect "format-dry: clean" 0 'files are formatted' cmake --build "${work}/fixture-LIBRARY" --target format-dry
+
+		# On a copy, with one line spoiled.
+		mkdir -p "${work}/unformatted/tests"
+		cp -R "${root}/cmake" "${work}/unformatted/"
+		cp -R "${root}/tests/fixture" "${work}/unformatted/tests/"
+		echo 'int   badly_formatted ;' >> "${work}/unformatted/tests/fixture/src/lwFixture.cpp"
+		expect "format-dry: configure a badly formatted copy" 0 '' \
+			cmake -S "${work}/unformatted/tests/fixture" -B "${work}/unformatted/b" -DBUILD_TESTING=OFF
+		expect "format-dry: a badly formatted file fails" 0 '1 of [0-9]+ files need formatting' \
+			bash -c "! cmake --build '${work}/unformatted/b' --target format-dry 2>&1"
+	else
+		echo "skipped: format-dry (needs clang-format)"
+	fi
+
+	# LucenaIdeSources only acts under Xcode, so claim to be that; the file
+	# list and the target don’t need it.
+	ide_dir="${work}/ide"
+	mkdir -p "${ide_dir}/include/a/b" "${ide_dir}/tests" "${ide_dir}/other"
+	touch "${ide_dir}/include/a/b/x.inc" "${ide_dir}/tests/CMakeLists.txt" "${ide_dir}/tests/.DS_Store" "${ide_dir}/other/y.cpp" "${ide_dir}/README.md"
+	# shellcheck disable=SC2016 # CMake expands these, not the shell
+	printf '%s\n' 'cmake_minimum_required (VERSION 3.30)' 'project (ide LANGUAGES NONE)' \
+		"include (\"${root}/cmake/LucenaIdeSources.cmake\")" \
+		'lucena_add_ide_sources (none)' 'set (CMAKE_GENERATOR "Xcode")' \
+		'lucena_add_ide_sources (usual)' 'lucena_add_ide_sources (chosen PATTERNS other/*.cpp)' \
+		'foreach (t IN ITEMS usual chosen)' 'get_target_property (s ${t} SOURCES)' 'list (TRANSFORM s REPLACE "${PROJECT_SOURCE_DIR}/" "")' \
+		'message (STATUS "${t}=${s}")' 'endforeach ()' \
+		'if (TARGET none)' 'message (FATAL_ERROR "a target without Xcode")' 'endif ()' > "${ide_dir}/CMakeLists.txt"
+	expect "ide sources: the usual places" 0 'usual=include/a/b/x\.inc;tests/CMakeLists\.txt;CMakeLists\.txt;README\.md$' cmake -S "${ide_dir}" -B "${ide_dir}/b"
+	expect "ide sources: chosen patterns" 0 'chosen=other/y\.cpp;CMakeLists\.txt;README\.md$' cmake -S "${ide_dir}" -B "${ide_dir}/b"
 
 	# A second, bare project: a caller’s own override wins, and a subproject’s
 	# flags are left to the top-level project.

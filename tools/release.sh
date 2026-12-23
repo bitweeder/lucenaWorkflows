@@ -15,6 +15,10 @@
 # up-to-date `main` whose `Self Test` passed. A new major version (anything
 # that breaks a caller: a renamed input, a changed default, a removed
 # workflow) starts a new major tag; callers move to it deliberately.
+#
+# Pushing the tag starts `release.yml`, which drafts the release. Merging a
+# pull request labeled `version:minor` or `version:patch` does all of this
+# without the script, once `Self Test` passes on `main`.
 
 set -euo pipefail
 

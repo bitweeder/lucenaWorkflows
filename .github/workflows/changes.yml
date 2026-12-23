@@ -28,12 +28,26 @@
 #   - on any other branch: everything since it left the main branch (the
 #     merge base), because its head commit’s checks stand for the whole branch
 #     when it’s merged, not just its latest push
-# Tags, manual runs (`workflow_dispatch`) and anything that can’t be diffed
-# always run the tests.
+# Manual runs (`workflow_dispatch`) and anything that can’t be diffed always
+# run the tests, and so do tags, unless `reuse-main-run` is on.
+#
+# With `reuse-main-run`, a tag whose commit already passed the caller’s tests
+# on the main branch isn’t tested again: `code` is `false`, and `tested-run` is
+# the run’s ID, for `draft-release.yml` to take the packages from. The tag must
+# match `version-file` and be on the main branch, or the job fails (see
+# `actions/tested-run`). The caller must grant `actions: read`, call its lint
+# job `lint` and its result job `CI Result`, and skip lint and the tests
+# together. Its release job has to run although they were skipped:
+#
+#   release:
+#     needs: [changes, result]
+#     if: >-
+#       !cancelled() && needs.result.result == 'success'
+#       && startsWith(github.ref, 'refs/tags/v')
 #
 # On the main branch, a pull request merge that `bump-version.yml` will follow
-# with a bump commit (one that isn’t docs-only and has no `version:none`
-# label) is deferred: its `code` is `false` and `deferred` is `true`. The bump
+# with a bump commit (one that isn’t docs-only and whose labels, or the
+# caller’s `default-bump`, ask for a bump) is deferred: its `code` is `false` and `deferred` is `true`. The bump
 # commit’s run tests the same tree plus the new version a minute later, and
 # would cancel this one anyway (callers cancel a superseded run on the main
 # branch), leaving the merge commit marked as failed. Direct pushes, the bump
@@ -59,6 +73,22 @@ on:
         description: "Defer merges that `bump-version.yml` will bump to the bump commit"
         type: boolean
         default: true
+      default-bump:
+        description: "What `bump-version.yml` does with an unlabeled pull request; give both the same"
+        type: string
+        default: patch
+      reuse-main-run:
+        description: "On a tag, skip the tests if they already passed for the commit on the main branch"
+        type: boolean
+        default: false
+      version-file:
+        description: "With `reuse-main-run`: the version file a tag must match; empty skips the check"
+        type: string
+        default: ""
+      packages:
+        description: "With `reuse-main-run`: only reuse a run that still has its `package-*` artifacts"
+        type: boolean
+        default: true
     outputs:
       code:
         description: "`true` when the tests should run"
@@ -66,11 +96,13 @@ on:
       deferred:
         description: "`true` when the tests were left to the version bump commit"
         value: ${{ jobs.classify.outputs.deferred }}
+      tested-run:
+        description: "On a tag, with `reuse-main-run`: the ID of the run that tested its commit, if any"
+        value: ${{ jobs.classify.outputs.tested-run }}
 
-# Callers must grant both: a called workflow can’t hold more than its caller.
-permissions:
-  contents: read
-  pull-requests: read
+# No `permissions` here: the caller’s apply, and it must grant `contents: read`
+# and `pull-requests: read`. Asking for `actions: read` would stop every caller
+# that doesn’t grant it, though only `reuse-main-run` needs it.
 
 jobs:
   classify:
@@ -79,6 +111,7 @@ jobs:
     outputs:
       code: ${{ steps.result.outputs.code }}
       deferred: ${{ steps.result.outputs.deferred }}
+      tested-run: ${{ steps.tested.outputs.run-id }}
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -111,6 +144,15 @@ jobs:
         echo "classify=true" >> "${GITHUB_OUTPUT}"
         echo "base=${base}" >> "${GITHUB_OUTPUT}"
 
+    - name: Find Tested Run
+      id: tested
+      if: inputs.reuse-main-run && github.ref_type == 'tag'
+      uses: bitweeder/lucenaWorkflows/actions/tested-run@v2
+      with:
+        main-branch: ${{ inputs.main-branch }}
+        version-file: ${{ inputs.version-file }}
+        packages: ${{ inputs.packages }}
+
     - name: Classify
       id: docs
       if: steps.base.outputs.classify == 'true'
@@ -137,6 +179,8 @@ jobs:
         FOUND: ${{ steps.merge.outputs.found }}
         NUMBER: ${{ steps.merge.outputs.number }}
         LABELS: ${{ steps.merge.outputs.labels }}
+        DEFAULT_BUMP: ${{ inputs.default-bump }}
+        TESTED_RUN: ${{ steps.tested.outputs.run-id }}
       shell: bash
       run: |
         set -euo pipefail
@@ -146,13 +190,22 @@ jobs:
           echo "code=$1 deferred=$2"
         }
 
-        if [ "${CLASSIFIED}" != "true" ]; then
+        has() { jq -e --arg l "$1" 'index($l) != null' <<<"${LABELS}" > /dev/null; }
+
+        if [ -n "${TESTED_RUN}" ]; then
+          echo "Run ${TESTED_RUN} already tested this commit"
+          result false false
+        elif [ "${CLASSIFIED}" != "true" ]; then
           result true false
         elif [ "${FOUND}" != "true" ]; then
           # Docs-only, not the main branch, deferral off, or not a merge.
           result "${CODE}" false
-        elif jq -e 'index("version:none") != null' <<<"${LABELS}" > /dev/null; then
+        elif has "version:none"; then
           echo "#${NUMBER} is labeled version:none; running the tests"
+          result true false
+        elif [ "${DEFAULT_BUMP}" = "none" ] \
+            && ! has "version:major" && ! has "version:minor" && ! has "version:patch"; then
+          echo "#${NUMBER} has no version label; running the tests"
           result true false
         else
           echo "::notice::Tests deferred to the version bump commit for #${NUMBER}"

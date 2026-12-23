@@ -41,7 +41,7 @@ inputs:
     description: "The commit message; `{version}` becomes the version"
     required: true
   tag:
-    description: "`true` to tag the result `v<version>` and push the tag"
+    description: "`true` to tag the result `v<version>` and push the tag; `after-ci` to mark a new commit for `tag-merge.yml` to tag instead"
     required: false
     default: "false"
   dry-run:
