@@ -771,7 +771,18 @@ if [ "${1:-}" = "--fixture" ]; then
 
 	expect "base options" 0 ' -Wall -pedantic ' compile_command LIBRARY lwFixtureTest.cpp
 	expect "base options: only where asked for" 0 '' lacks_option LIBRARY lwFixture.cpp ' -Wall '
-	expect "discovery: 60 seconds by default" 0 'TEST_DISCOVERY_TIMEOUT=60' grep -rh TEST_DISCOVERY_TIMEOUT "${work}/fixture-LIBRARY/tests/CMakeFiles/lwFixtureTest.dir/build.make"
+	# What `lucena_discover_tests` passes on, with a stand-in for CMake’s own
+	# function: where that writes the timeout differs between CMake versions.
+	cat > "${work}/discover.cmake" <<'SCRIPT'
+include ("${MODULE}")
+function (gtest_discover_tests)
+	message ("passed: ${ARGN}")
+endfunction()
+lucena_discover_tests (${ARGS})
+SCRIPT
+	discover() { cmake "-DMODULE=${root}/cmake/LucenaGoogleTest.cmake" "-DARGS=$1" -P "${work}/discover.cmake"; }
+	expect "discovery: 60 seconds by default" 0 '^passed: t;TEST_PREFIX;p\.;DISCOVERY_TIMEOUT;60$' discover 't;TEST_PREFIX;p.'
+	expect "discovery: a caller’s own timeout wins" 0 '^passed: t;DISCOVERY_TIMEOUT;5$' discover 't;DISCOVERY_TIMEOUT;5'
 	expect "discovery: arguments are passed on" 0 'lwf\.' ctest --test-dir "${work}/fixture-LIBRARY" -N
 
 	if command -v clang-format > /dev/null; then
