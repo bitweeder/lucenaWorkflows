@@ -16,7 +16,7 @@
 
 	A CMake project has the lucenaWorkflows checkout under its build tree,
 	at `build/_deps/lucenaworkflows-src`. CI runs it through the
-	`set-version` action.
+	`version-commit` action.
 
 	Inputs:
 		LUCENA_VERSION_FILE   the version file, relative to the source
