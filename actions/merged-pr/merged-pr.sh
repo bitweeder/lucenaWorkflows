@@ -11,7 +11,7 @@
 # Finds the pull request that a commit on the main branch merged, for the
 # `merged-pr` action. Inputs come from the environment:
 #
-#   SHA       the commit (full SHA)
+#   SHA       the commit (full SHA: 40 digits, or 64 in a SHA-256 repository)
 #   ACTOR     who pushed it (`github.actor`)
 #   GH_REPO   owner/name, and GH_TOKEN, a token with `pull-requests: read`
 #   ATTEMPTS  how many times to ask (default 4), DELAY seconds apart
@@ -40,7 +40,7 @@ not_found() {
 	exit 0
 }
 
-if ! [[ "${SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+if ! [[ "${SHA}" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
 	echo "Not a full commit SHA: '${SHA}'" >&2
 	exit 1
 fi
