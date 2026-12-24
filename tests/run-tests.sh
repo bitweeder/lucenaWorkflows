@@ -811,6 +811,10 @@ expect "rulesets: one approval" 0 '"required_approving_review_count":1' hygiene 
 expect "rulesets: App and admins bypass" 0 '^\[\{"actor_id":777,"actor_type":"Integration","bypass_mode":"always"\},\{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"\}\]$' bypass_of "Merge Hygiene" --app-id 777
 expect "rulesets: no bypass for force pushes" 0 '^\[\]$' bypass_of "No force pushes or deletions" --app-id 777
 expect "rulesets: Release Tags bypass" 0 '"actor_id":777' bypass_of "Release Tags" --app-id 777
+expect "rulesets: --app-tags-only, Release Tags" 0 '^\[\{"actor_id":777,"actor_type":"Integration","bypass_mode":"always"\},\{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"\}\]$' bypass_of "Release Tags" --app-id 777 --app-tags-only
+expect "rulesets: --app-tags-only, Merge Hygiene" 0 '^\[\{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"\}\]$' bypass_of "Merge Hygiene" --app-id 777 --app-tags-only
+expect "rulesets: --app-tags-only with a slug" 0 '^\[\{"actor_id":5,' bypass_of "Merge Hygiene" --app-slug lucena-release --app-tags-only
+expect "rulesets: --app-tags-only needs the App" 2 'needs the App' settings --no-app --app-tags-only
 expect "rulesets: default rules" 0 '^required_signatures required_status_checks pull_request$' hygiene_rules --app-id 777
 expect "rulesets: --approvals 0" 0 '"required_approving_review_count":0' hygiene --approvals 0
 expect "rulesets: --no-pull-request" 0 '^required_signatures required_status_checks$' hygiene_rules --no-pull-request

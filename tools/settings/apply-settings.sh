@@ -31,6 +31,9 @@
 #                            login (SLUG[bot]), not its display name. A private
 #                            App usually can’t be looked up with `gh`’s own
 #                            login, even by its owner; use --app-id for one.
+#   --app-tags-only          let the App bypass “Release Tags” but not “Merge
+#                            Hygiene”, for a repository where it only pushes
+#                            tags (`tag-merge.yml` with `version-from: tags`)
 #   --no-app                 the repository has no release App (it doesn’t
 #                            bump versions or tag releases through one), so
 #                            don’t warn that none was given
@@ -96,7 +99,7 @@
 #     make every other pull request stale; a pull request with an approval.
 #     The release App bypasses it (its bump and release commits are pushed
 #     directly, unsigned), and so do admins (a sole maintainer can’t approve
-#     their own pull request).
+#     their own pull request). With --app-tags-only the App doesn’t.
 #   - “No force pushes or deletions” on the default branch, with no bypass
 #     at all, so not even the App or an admin can rewrite or delete it. That’s
 #     why it’s a separate ruleset.
@@ -165,6 +168,7 @@ repo=""
 dry_run=false
 app_slug=""
 app_id=""
+app_tags_only=false
 no_app=false
 checks=()
 labels=true
@@ -205,6 +209,7 @@ while [ $# -gt 0 ]; do
 		--dry-run) dry_run=true; shift ;;
 		--app-slug) app_slug="$2"; shift 2 ;;
 		--app-id) app_id="$2"; shift 2 ;;
+		--app-tags-only) app_tags_only=true; shift ;;
 		--no-app) no_app=true; shift ;;
 		--check) checks+=("$2"); shift 2 ;;
 		--no-labels) labels=false; shift ;;
@@ -244,6 +249,11 @@ fi
 
 if [ -n "${app_id}" ] && ! [[ "${app_id}" =~ ^[0-9]+$ ]]; then
 	echo "--app-id takes the numeric App ID, not '${app_id}'" >&2
+	exit 2
+fi
+
+if [ "${app_tags_only}" = "true" ] && [ -z "${app_slug}${app_id}" ]; then
+	echo "--app-tags-only needs the App: give --app-id or --app-slug" >&2
 	exit 2
 fi
 
@@ -402,6 +412,14 @@ if [ "${admin_bypass}" != "none" ]; then
 		<<<"${bypass_actors}")"
 fi
 
+# “Merge Hygiene” has the same list, but for the App with --app-tags-only.
+branch_bypass_actors="${bypass_actors}"
+
+if [ "${app_tags_only}" = "true" ]; then
+	branch_bypass_actors="$(jq 'map(select(.actor_type != "Integration"))' \
+		<<<"${bypass_actors}")"
+fi
+
 # The ID of the repository’s own ruleset with this name, if any.
 ruleset_id() {
 	gh api "repos/${repo}/rulesets?includes_parents=false" \
@@ -452,7 +470,7 @@ if [ "${branch_ruleset}" = "true" ]; then
 	checks_json="$(printf '%s\n' "${checks[@]}" | jq -R . \
 		| jq -s '[.[] | {context: ., integration_id: 15368}]')"
 	body="$(jq -n \
-		--argjson bypass "${bypass_actors}" \
+		--argjson bypass "${branch_bypass_actors}" \
 		--argjson checks "${checks_json}" \
 		--argjson signatures "${signatures}" \
 		--argjson pull_request "${pull_request}" \

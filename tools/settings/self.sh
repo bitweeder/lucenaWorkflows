@@ -22,10 +22,12 @@
 #     `version:patch` releases it once `Self Test` passes, which needs the
 #     release App on this repository, with Contents read and
 #     write, and its credentials (`--secret RELEASE_APP_CLIENT_ID=<client-id>`
-#     and `--secret RELEASE_APP_PRIVATE_KEY=@<app>.private-key.pem`). The App
-#     needn’t bypass the rulesets, since it pushes only tags.
-#   - Full release tags (`v1.2.3`) can’t be moved or deleted. Major tags
-#     (`v1`) aren’t protected, because each release moves one.
+#     and `--secret RELEASE_APP_PRIVATE_KEY=@<app>.private-key.pem`).
+#   - Only that App and admins can create, move or delete `v*` tags: the full
+#     ones (`v1.2.3`), and the major ones (`v1`) that every project’s CI runs
+#     and each release moves. The App pushes only tags, so it doesn’t bypass
+#     `main`’s rulesets. It’s named below by its App ID, from its settings
+#     page.
 #
 # Check by hand: Settings → Actions → General must not require actions to be
 # pinned to a full-length commit SHA. The workflows call this repository’s own
@@ -57,8 +59,7 @@ fi
 
 "${here}/apply-settings.sh" \
 	--repo "${repo}" \
-	--no-app \
+	--app-id 6029695 \
+	--app-tags-only \
 	--check "Self Test Result" \
-	--tag-pattern 'refs/tags/v*.*.*' \
-	--no-tag-creation \
 	"$@"
