@@ -95,7 +95,7 @@ It creates the `version:*` labels and three rulesets, the layout lucenaBAL start
 - **No force pushes or deletions** (default branch): with no bypass at all, so not even the App or an admin can rewrite `main`. That’s why it’s separate.
 - **Release Tags** (`v*`): tags can’t be moved or deleted, and only the App and admins can create them.
 
-Options adjust it (`--approvals`, `--no-pull-request`, `--no-signatures`, `--no-tag-creation`, `--no-app`), and each ruleset is updated in place.
+Options adjust it (`--approvals`, `--no-pull-request`, `--no-signatures`, `--no-tag-creation`, `--no-app`), and each ruleset is updated in place. Where the App pushes only tags, as here and in lucenaRepoT, `--app-tags-only` keeps it from bypassing **Merge Hygiene**.
 
 It also sets the repository settings every Lucena project shares (since v2), each of which an option turns off:
 - head branches are deleted once merged (`--no-delete-branch-on-merge`)
