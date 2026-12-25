@@ -14,8 +14,8 @@
 	configuring project’s `CMAKE_SYSTEM_NAME` and `CMAKE_OSX_SYSROOT`:
 
 		<prefix>_PACKAGING_API   "macOS", "iOS", "tvOS", "watchOS",
-		                         "visionOS", "WinAPI" or "X11"
-		<prefix>_TARGET_OS_MACOS, _IOS, _WINAPI or _X11   1
+		                         "visionOS", "WinAPI", "X11" or "Empty"
+		<prefix>_TARGET_OS_MACOS, _IOS, _WINAPI, _X11 or _EMPTY   1
 		<prefix>_TARGET_OS_IOS_SIM                        1 for a simulator
 
 	tvOS, watchOS and visionOS report as `_TARGET_OS_IOS`; only
@@ -23,6 +23,10 @@
 	the sysroot (e.g. `-DCMAKE_OSX_SYSROOT=iphonesimulator`). With the Xcode
 	generator, choose the sysroot when configuring: switching SDKs inside Xcode
 	afterwards can’t change these definitions. Other systems are an error.
+
+	Configure with `-DLUCENA_TARGET_PLATFORM=EMPTY` for the Empty platform: a
+	placeholder without platform code, which builds on any system. It applies
+	to the whole build, so a consumer of a package has to choose it too.
 
 	A package that’s the same for every platform (a header-only library) can’t
 	bake these into its exported target. Install this file with the package,
@@ -46,7 +50,13 @@ function (lucena_target_platform LUCENA_target LUCENA_wrap)
 	set (P "${LUCENA_PREFIX}")
 	set (LUCENA_defs)
 
-	if ("${CMAKE_SYSTEM_NAME}" STREQUAL "Darwin")
+	if ("${LUCENA_TARGET_PLATFORM}" STREQUAL "EMPTY")
+		list (APPEND LUCENA_defs
+			${P}_PACKAGING_API="Empty"
+			${P}_TARGET_OS_EMPTY=1)
+	elseif (NOT "${LUCENA_TARGET_PLATFORM}" STREQUAL "")
+		message (FATAL_ERROR "LUCENA_TARGET_PLATFORM is “${LUCENA_TARGET_PLATFORM}”: use EMPTY, or leave it unset for the system’s own platform")
+	elseif ("${CMAKE_SYSTEM_NAME}" STREQUAL "Darwin")
 		list (APPEND LUCENA_defs
 			${P}_PACKAGING_API="macOS"
 			${P}_TARGET_OS_MACOS=1)
