@@ -60,7 +60,7 @@ A tag pushed by hand joins at step 4; if no passing run is found, or its package
 | `LucenaGoogleTest` | `lucena_fetch_googletest()`: GoogleTest set up so it never reaches the package, and so MSVC-style front ends don’t get two `/std:` flags. `lucena_discover_tests()`: `gtest_discover_tests` with a time limit that suits slow Windows runners. |
 | `LucenaPackage` | `lucena_install_package()`: install rules, CMake package files and CPack for header-only libraries, compiled libraries and applications. |
 | `LucenaInstallTest` | `lucena_add_install_test()`: installs the build tree, checks nothing strays outside the package’s directories, and builds a `find_package` consumer against it. |
-| `LucenaTargetPlatform` | `lucena_target_platform()`: `<PREFIX>_TARGET_OS_*` and `<PREFIX>_PACKAGING_API` definitions, applied in the consumer’s configure for platform-independent packages. |
+| `LucenaTargetPlatform` | `lucena_target_platform()`: `<PREFIX>_TARGET_OS_*` and `<PREFIX>_PACKAGING_API` definitions, applied in the consumer’s configure for platform-independent packages. `-DLUCENA_TARGET_PLATFORM=EMPTY` selects the placeholder Empty platform on any system. |
 
 Each module’s header documents its functions. A project fetches them like this (lucenaRepoT writes it as `cmake/LucenaBootstrap.cmake`):
 

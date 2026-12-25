@@ -88,6 +88,7 @@ function (lucena_add_install_test)
 			CMAKE_OSX_DEPLOYMENT_TARGET
 			CMAKE_OSX_ARCHITECTURES
 			CMAKE_CROSSCOMPILING_EMULATOR
+			LUCENA_TARGET_PLATFORM
 	)
 		if (DEFINED ${LUCENA_var} AND NOT "${${LUCENA_var}}" STREQUAL "")
 			string (REPLACE "\\" "\\\\" LUCENA_value "${${LUCENA_var}}")

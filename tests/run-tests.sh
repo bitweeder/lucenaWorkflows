@@ -896,6 +896,22 @@ if [ "${1:-}" = "--fixture" ]; then
 		expect "fixture ${kind}: pack" 0 'generated' bash -c "cd '${build}' && cpack -C Release"
 	done
 
+	# The Empty platform, in the build tree and in the installed package’s
+	# consumer, which prints the platform it was given.
+	build="${work}/fixture-empty"
+	expect "platform EMPTY: configure" 0 '' cmake -S "${root}/tests/fixture" -B "${build}" \
+		-DCMAKE_BUILD_TYPE=Release -DLWF_KIND=LIBRARY -DLUCENA_TARGET_PLATFORM=EMPTY \
+		-DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+		"${gtest_args[@]+"${gtest_args[@]}"}"
+	expect "platform EMPTY: build" 0 '' cmake --build "${build}"
+	expect "platform EMPTY: test" 0 '100% tests passed' ctest --test-dir "${build}" -C Release --output-on-failure
+	expect "platform EMPTY: replaces the system’s" 0 '' \
+		bash -c "grep -q 'LWF_TARGET_OS_EMPTY=1' '${build}/compile_commands.json' && ! grep -q 'LWF_TARGET_OS_X11' '${build}/compile_commands.json'"
+	expect "platform EMPTY: reaches the consumer" 0 'on Empty$' \
+		"${build}/tests/lwFixtureInstall.FindPackage/Release/consumer/lwFixtureConsumer"
+	expect "platform: an unknown name fails" 0 'use EMPTY, or leave it unset' \
+		bash -c "! cmake -S '${root}/tests/fixture' -B '${work}/fixture-unknown' -DBUILD_TESTING=OFF -DLUCENA_TARGET_PLATFORM=Emtpy 2>&1"
+
 	# compile_command <kind> <source’s file name>
 	compile_command() {
 		jq -r --arg f "/$2" '.[] | select(.file | endswith($f)) | .command' "${work}/fixture-$1/compile_commands.json"
