@@ -257,7 +257,7 @@ if python3 -c 'import yaml' 2> /dev/null; then
 	# GitHub sets every variable in a step’s `env:`, empty if need be.
 	choose() {
 		env -i PATH="${PATH}" HOME="${HOME}" EVENT= REQUESTED= PR_FOUND= PR_NUMBER= \
-			DEFAULT_BUMP=patch TAG_LABELED=false PR_LABELS= BEFORE= SHA= PRT_MERGED= PRT_NUMBER= PRT_LABELS= PRT_BASE= PRT_HEAD= "$@" \
+			DEFAULT_BUMP=patch TAG_LABELED=false TAG_BUMPS=false PR_LABELS= BEFORE= SHA= PRT_MERGED= PRT_NUMBER= PRT_LABELS= PRT_BASE= PRT_HEAD= "$@" \
 			python3 "${root}/tests/run-step.py" "${root}/.github/workflows/bump-version.yml" bump "Choose Bump"
 	}
 
@@ -305,8 +305,32 @@ if python3 -c 'import yaml' 2> /dev/null; then
 	expect "choose: a label still classifies by default" 0 'output: classify=true' choose "${merge[@]}" 'PR_LABELS=["version:minor"]'
 	expect "choose: a label tags with tag-labeled" 0 'output: tag=after-ci' choose "${merge[@]}" 'PR_LABELS=["version:minor"]' TAG_LABELED=true
 	expect "choose: a release isn’t classified" 0 'output: classify=false' choose "${merge[@]}" 'PR_LABELS=["version:minor"]' TAG_LABELED=true
-	expect "choose: unlabeled never tags" 0 'output: tag=false' choose "${merge[@]}" 'PR_LABELS=[]' TAG_LABELED=true
-	expect "choose: a manual bump never tags" 0 'output: tag=false' choose EVENT=workflow_dispatch REQUESTED=minor TAG_LABELED=true
+	expect "choose: unlabeled doesn’t tag with tag-labeled" 0 'output: tag=false' choose "${merge[@]}" 'PR_LABELS=[]' TAG_LABELED=true
+	expect "choose: a manual bump doesn’t tag with tag-labeled" 0 'output: tag=false' choose EVENT=workflow_dispatch REQUESTED=minor TAG_LABELED=true
+
+	expect "choose: unlabeled tags with tag-bumps" 0 'output: tag=after-ci' choose "${merge[@]}" 'PR_LABELS=[]' TAG_LABELED=true TAG_BUMPS=true
+	expect "choose: unlabeled is still classified with tag-bumps" 0 'output: classify=true' choose "${merge[@]}" 'PR_LABELS=[]' TAG_LABELED=true TAG_BUMPS=true
+	expect "choose: a label tags with tag-bumps alone" 0 'output: tag=after-ci' choose "${merge[@]}" 'PR_LABELS=["version:minor"]' TAG_BUMPS=true
+	expect "choose: a label is still classified with tag-bumps alone" 0 'output: classify=true' choose "${merge[@]}" 'PR_LABELS=["version:minor"]' TAG_BUMPS=true
+	expect "choose: a manual bump tags with tag-bumps" 0 'output: tag=after-ci' choose EVENT=workflow_dispatch REQUESTED=minor TAG_BUMPS=true
+
+	# Without a bump there’s no release, whatever else is set.
+	never_tags() {
+		local plan
+		plan="$(choose "$@" TAG_LABELED=true TAG_BUMPS=true)"
+		echo "${plan}"
+		grep -q '^output: bump=false' <<<"${plan}" && ! grep -q '^output: tag=' <<<"${plan}"
+	}
+	expect "choose: version:none never tags" 0 '' never_tags "${merge[@]}" 'PR_LABELS=["version:none"]'
+	expect "choose: version:none beats another label" 0 '' never_tags "${merge[@]}" 'PR_LABELS=["version:major","version:none"]'
+	expect "choose: default none never tags" 0 '' never_tags "${merge[@]}" 'PR_LABELS=[]' DEFAULT_BUMP=none
+	expect "choose: a direct push never tags" 0 '' never_tags EVENT=push PR_FOUND=false
+
+	# `changes.yml` has no `tag-bumps`, so it can’t change what’s bumped.
+	for label_set in '[]' '["version:none"]' '["version:patch"]' '["version:none","version:patch"]'; do
+		plan_of() { choose "${merge[@]}" "PR_LABELS=${label_set}" TAG_LABELED=true "$1" | sed -E '/^(output: )?tag=/d'; }
+		expect "choose: tag-bumps only changes the tag: ${label_set}" 0 '' diff <(plan_of TAG_BUMPS=false) <(plan_of TAG_BUMPS=true)
+	done
 
 	# A merge is deferred exactly when it’s bumped, or its tests never run.
 	for default in patch minor major none; do
@@ -962,6 +986,35 @@ SCRIPT
 	else
 		echo "skipped: format-dry (needs clang-format)"
 	fi
+
+	# A project and the subproject it builds both ask for the format targets.
+	nested_dir="${work}/nested"
+	mkdir -p "${nested_dir}/sub"
+	touch "${nested_dir}/top.cpp" "${nested_dir}/sub/sub.cpp"
+	printf '%s\n' 'cmake_minimum_required (VERSION 3.30)' 'project (sub LANGUAGES NONE)' \
+		"include (\"${root}/cmake/LucenaFormat.cmake\")" \
+		'lucena_add_format_targets (PATTERNS *.cpp)' > "${nested_dir}/sub/CMakeLists.txt"
+	# shellcheck disable=SC2016 # CMake expands these, not the shell
+	printf '%s\n' 'cmake_minimum_required (VERSION 3.30)' 'project (nested LANGUAGES NONE)' \
+		'set (CLANG_FORMAT_EXE "${CMAKE_COMMAND}" CACHE FILEPATH "")' 'add_subdirectory (sub)' \
+		'if (TARGET format)' 'message (FATAL_ERROR "the subproject added format")' 'endif ()' \
+		"include (\"${root}/cmake/LucenaFormat.cmake\")" 'lucena_add_format_targets (PATTERNS top.cpp)' \
+		'if (NOT TARGET format OR NOT TARGET format-dry)' 'message (FATAL_ERROR "no format targets")' 'endif ()' \
+		'message (STATUS "config=${CLANG_FORMAT_CONFIG}")' > "${nested_dir}/CMakeLists.txt"
+	expect "format: only the top-level project’s" 0 'config=.*/nested/\.clang-format$' cmake -S "${nested_dir}" -B "${nested_dir}/b"
+
+	# A stand-in GoogleTest in a local repository, so this needs no network.
+	mirror="${work}/googletest-mirror"
+	mkdir -p "${mirror}" "${work}/mirrored"
+	echo 'message (STATUS "from the mirror")' > "${mirror}/CMakeLists.txt"
+	git -C "${mirror}" init -q
+	git -C "${mirror}" add -A
+	git -C "${mirror}" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qm stand-in
+	git -C "${mirror}" -c tag.gpgsign=false tag v1.18.0
+	printf '%s\n' 'cmake_minimum_required (VERSION 3.30)' 'project (mirrored LANGUAGES NONE)' \
+		"include (\"${root}/cmake/LucenaGoogleTest.cmake\")" 'lucena_fetch_googletest ()' > "${work}/mirrored/CMakeLists.txt"
+	expect "googletest: from a mirror" 0 'from the mirror' \
+		cmake -S "${work}/mirrored" -B "${work}/mirrored/b" "-DLUCENA_GOOGLETEST_REPOSITORY=file://${mirror}"
 
 	# LucenaIdeSources only acts under Xcode, so claim to be that; the file
 	# list and the target don’t need it.

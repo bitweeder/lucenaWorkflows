@@ -21,6 +21,10 @@
 	is the `.clang-format` file; default: `CLANG_FORMAT_CONFIG`, a cache
 	variable that defaults to the project’s own `.clang-format`.
 
+	Only the top-level project gets them: target names are global, so a
+	project and one it builds as a subproject (with `FetchContent`, say)
+	couldn’t both add them.
+
 	Nothing is added when clang-format isn’t found (`CLANG_FORMAT_EXE`) or
 	nothing matches. The work is done by `LucenaFormatRun.cmake`, a `cmake -P`
 	script, so it needs no shell; the file list goes in a file, so long lists
@@ -35,6 +39,10 @@ function (lucena_add_format_targets)
 
 	if (NOT LUCENA_PATTERNS)
 		message (FATAL_ERROR "lucena_add_format_targets: give PATTERNS")
+	endif()
+
+	if (NOT PROJECT_IS_TOP_LEVEL)
+		return()
 	endif()
 
 	set (
