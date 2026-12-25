@@ -1003,6 +1003,26 @@ SCRIPT
 		'message (STATUS "config=${CLANG_FORMAT_CONFIG}")' > "${nested_dir}/CMakeLists.txt"
 	expect "format: only the top-level project’s" 0 'config=.*/nested/\.clang-format$' cmake -S "${nested_dir}" -B "${nested_dir}/b"
 
+	# Two projects side by side under one parent, as when a client fetches two
+	# Lucena libraries: each needs the modules’ variables in its own scope.
+	siblings_dir="${work}/siblings"
+	mkdir -p "${siblings_dir}/a" "${siblings_dir}/b"
+
+	for sibling in a b; do
+		# shellcheck disable=SC2016 # CMake expands these, not the shell
+		printf '%s\n' 'cmake_minimum_required (VERSION 3.30)' "project (${sibling} LANGUAGES CXX)" \
+			"list (APPEND CMAKE_MODULE_PATH \"${root}/cmake\")" \
+			'include (LucenaProject)' \
+			'include (LucenaTargetDefaults)' \
+			'if (LUCENA_MSVC_FRONTEND AND LUCENA_BASE_OPTIONS AND CMAKE_INSTALL_INCLUDEDIR)' \
+			'message (STATUS "${PROJECT_NAME} is set up")' \
+			'endif ()' > "${siblings_dir}/${sibling}/CMakeLists.txt"
+	done
+
+	printf '%s\n' 'cmake_minimum_required (VERSION 3.30)' 'project (siblings LANGUAGES CXX)' \
+		'add_subdirectory (a)' 'add_subdirectory (b)' > "${siblings_dir}/CMakeLists.txt"
+	expect "modules: the second of two sibling projects is set up" 0 'b is set up$' cmake -S "${siblings_dir}" -B "${siblings_dir}/build"
+
 	# A stand-in GoogleTest in a local repository, so this needs no network.
 	mirror="${work}/googletest-mirror"
 	mkdir -p "${mirror}" "${work}/mirrored"
