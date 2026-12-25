@@ -30,6 +30,10 @@
 	compiler warning in its sources fails the build; that’s why the default is
 	pinned. v1.17.0 tripped clang-cl 22’s `-Wcharacter-conversion`.
 
+	It’s fetched from `LUCENA_GOOGLETEST_REPOSITORY`, a cache variable that
+	defaults to GitHub; set it to use a mirror. To use a local checkout, set
+	FetchContent’s own `FETCHCONTENT_SOURCE_DIR_GOOGLETEST`.
+
 	lucena_discover_tests (<target> [<gtest_discover_tests arguments>...])
 
 	`gtest_discover_tests` with a 60-second `DISCOVERY_TIMEOUT` instead of 5,
@@ -51,9 +55,14 @@ function (lucena_fetch_googletest)
 		set (LUCENA_VERSION v1.18.0)
 	endif()
 
+	set (
+		LUCENA_GOOGLETEST_REPOSITORY "https://github.com/google/googletest.git"
+		CACHE STRING "The Git repository to fetch GoogleTest from"
+	)
+
 	FetchContent_Declare (
 		googletest
-		GIT_REPOSITORY https://github.com/google/googletest.git
+		GIT_REPOSITORY "${LUCENA_GOOGLETEST_REPOSITORY}"
 		GIT_TAG ${LUCENA_VERSION}
 		GIT_SHALLOW TRUE
 	)

@@ -23,8 +23,15 @@
 # With `tag-labeled`, a label also asks for a release, even of a docs-only
 # merge: the bump commit’s message gets a `Release-Version: X.Y.Z` line, and
 # the caller’s main-branch run tags the commit once its tests pass, with
-# `tag-merge.yml`. An unlabeled merge is never released. `tag-release.yml`
-# cuts a release by hand. Give `changes.yml` the same `default-bump`.
+# `tag-merge.yml`. Give `changes.yml` the same `default-bump` and
+# `tag-labeled`.
+#
+# With `tag-bumps`, every bump asks for a release in the same way, the
+# default bump of an unlabeled merge and a manual bump included, so no version
+# exists without one. Without it, those two are never released. Neither option
+# changes what’s bumped, so a merge that leaves the version alone
+# (`version:none`, say) is never released. `tag-release.yml` cuts a release by
+# hand.
 #
 # The caller runs on pushes to the main branch. A push that merged a pull
 # request (found through the API by `actions/merged-pr`, as `changes.yml`
@@ -102,6 +109,10 @@ on:
         description: "Mark the bump of a labeled pull request for `tag-merge.yml` to release"
         type: boolean
         default: false
+      tag-bumps:
+        description: "Mark every bump for `tag-merge.yml` to release, unlabeled and manual ones included"
+        type: boolean
+        default: false
     secrets:
       app-client-id:
         required: true
@@ -140,6 +151,7 @@ jobs:
         REQUESTED: ${{ inputs.bump }}
         DEFAULT_BUMP: ${{ inputs.default-bump }}
         TAG_LABELED: ${{ inputs.tag-labeled }}
+        TAG_BUMPS: ${{ inputs.tag-bumps }}
         PR_FOUND: ${{ steps.pr.outputs.found }}
         PR_NUMBER: ${{ steps.pr.outputs.number }}
         PR_LABELS: ${{ steps.pr.outputs.labels }}
@@ -155,6 +167,10 @@ jobs:
         set -euo pipefail
         out() { echo "$1=$2" >> "${GITHUB_OUTPUT}"; echo "$1=$2"; }
         skip() { echo "::notice::$1; no version bump"; out bump false; exit 0; }
+
+        # What `version-commit` does about a tag, unless a label decides.
+        tag=false
+        if [ "${TAG_BUMPS}" = "true" ]; then tag=after-ci; fi
 
         case "${EVENT}" in
           push)
@@ -173,7 +189,7 @@ jobs:
             out bump true
             out level "${REQUESTED}"
             out classify false
-            out tag false
+            out tag "${tag}"
             out suffix ""
             exit 0
             ;;
@@ -204,7 +220,7 @@ jobs:
           out tag after-ci
         else
           out classify true
-          out tag false
+          out tag "${tag}"
         fi
         out base "${base}"
         out head "${head}"
