@@ -17,8 +17,8 @@
 # workflow) starts a new major tag; callers move to it deliberately.
 #
 # Pushing the tag starts `release.yml`, which drafts the release. Merging a
-# pull request labeled `version:minor` or `version:patch` does all of this
-# without the script, once `Self Test` passes on `main`.
+# pull request does all of this without the script, once `Self Test` passes on
+# `main`, unless it’s labeled `version:none`.
 
 set -euo pipefail
 

@@ -15,7 +15,8 @@
 # so `v2` still moves only after every platform passes. A change to the
 # Windows or macOS steps should get a manual run on its branch before merging.
 # `Self Test Result` is the check to require. On `main`, a passing run then
-# releases a merge labeled `version:minor` or `version:patch` (`tag-merge.yml`).
+# releases the merged pull request (`tag-merge.yml`): a minor version if it’s
+# labeled `version:minor`, nothing if `version:none`, otherwise a patch.
 #
 # The reusable workflows call this repository’s actions at `@v2`, not at the
 # commit being tested, since a reusable workflow can’t name its own ref; the
@@ -93,8 +94,9 @@ jobs:
       with:
         needs: ${{ toJSON(needs) }}
 
-  # Releases a merged pull request labeled `version:minor` or `version:patch`:
-  # tags it and moves `v2`, now that every platform has passed.
+  # Releases a merged pull request, as a patch unless its label says otherwise
+  # (`version:none` for no release): tags it and moves `v2`, now that every
+  # platform has passed.
   tag:
     needs: result
     if: >-
@@ -106,6 +108,7 @@ jobs:
       pull-requests: read
     with:
       version-from: tags
+      default-bump: patch
       major-tag: true
     secrets:
       app-client-id: ${{ secrets.RELEASE_APP_CLIENT_ID }}
