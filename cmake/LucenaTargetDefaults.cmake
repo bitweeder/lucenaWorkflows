@@ -110,7 +110,9 @@
 
 #]]
 
-include_guard (GLOBAL)
+#	Not GLOBAL: this file sets variables, which every project that includes it
+#	needs, including two added side by side by the same parent.
+include_guard (DIRECTORY)
 
 #	Keyed on the front end, not the compiler ID: clang-cl’s ID is `Clang`, but it
 #	takes MSVC-style options and reads `-Wall` as `-Weverything`, and Apple

@@ -38,7 +38,9 @@
 
 #]]
 
-include_guard (GLOBAL)
+#	Not GLOBAL: this file sets variables, which every project that includes it
+#	needs, including two added side by side by the same parent.
+include_guard (DIRECTORY)
 
 #	Standard install directories (`CMAKE_INSTALL_INCLUDEDIR` and the like).
 include (GNUInstallDirs)
