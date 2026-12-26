@@ -13,13 +13,13 @@ These GitHub modules are Claude-generated. The package is still being evaluated,
 | Workflow | Does | Caller grants |
 |---|---|---|
 | `cmake-matrix.yml` | Configures, builds and tests a CMake project on macOS (Xcode), Ubuntu (GCC), Windows (MSVC) and Windows (clang-cl), each with the newest released toolchain on the newest runner image. Optionally builds extra targets, checks the formatting (`check-format`, on Linux with a pinned clang-format), checks that configuring leaves tracked files alone, checks a release tag against the project’s version, and packs and checks packages. | `contents: read` |
-| `changes.yml` | Decides whether a push changes anything but documentation (`.github/docs-only.txt`), and defers a merge that `bump-version.yml` will bump to the bump commit. With `reuse-main-run`, a tag whose commit already passed on the main branch isn’t tested again. With `branch-workflow`, neither is an unreleased merge, or its version bump, whose files already passed on the pull request’s branch. Outputs `code`, `deferred` and `tested-run`. | `contents: read`, `pull-requests: read`; `actions: read` with `reuse-main-run` or `branch-workflow` |
+| `changes.yml` | Decides whether a push changes anything but documentation (`.github/docs-only.txt`), and defers a merge that `bump-version.yml` will bump to the bump commit. With `reuse-main-run`, a tag whose commit already passed on the main branch isn’t tested again. With `branch-workflow`, neither is an unreleased merge, or its version bump, whose files already passed on the pull request’s branch. With `skip-private-tests`, a private repository skips the expensive jobs unless the run was started by hand. Outputs `code`, `tests`, `deferred` and `tested-run`. | `contents: read`, `pull-requests: read`; `actions: read` with `reuse-main-run` or `branch-workflow` |
 | `lint.yml` | Lints the caller’s workflows with actionlint and its tracked `*.sh` files with shellcheck (which reads its `.shellcheckrc`). Every finding fails by default; `shellcheck-severity` lowers the bar. `hadolint: true` also checks its tracked Dockerfiles with hadolint (which reads its `.hadolint.yaml`). | `contents: read` |
 | `bump-version.yml` | On a push to the main branch that merged a pull request (or by hand), bumps the version by the pull request’s label (`version:major`, `version:minor`, `version:patch`, `version:none`) or, without one, by `default-bump` (patch), regenerates the files that carry it, and pushes, as a GitHub App. Unlabeled docs-only merges aren’t bumped. With `tag-labeled`, a label also asks for a release; with `tag-bumps`, every bump does. | `contents: read`, `pull-requests: read` |
 | `tag-merge.yml` | The last job of a main-branch run: tags the commit it tested, if a label or `tag-release.yml` asked for a release, as a GitHub App. Also handles repositories that keep their version only in tags. See [Releases](#releases). | `contents: read`, `pull-requests: read` |
 | `tag-release.yml` | Run by hand: sets the version (or keeps it), commits, and tags `v<version>`, as a GitHub App, which starts the caller’s tag CI. With `tag-after-ci`, a new version commit is tagged by `tag-merge.yml` instead. | nothing |
 | `draft-release.yml` | On a tag, creates a draft release with generated notes and the `package-*` artifacts of this run or, with `run-id`, of the one that tested the commit. | `contents: write`; `actions: read` with `run-id` |
-| `doxygen-pages.yml` | Builds Doxygen docs with a pinned Doxygen and publishes them to GitHub Pages; when the repository has no Pages site (usually a private one), only uploads them as an artifact. | `contents: read`, `pages: write`, `id-token: write` |
+| `doxygen-pages.yml` | Builds Doxygen docs with a pinned Doxygen and publishes them to GitHub Pages; when the repository is private (unless `private-pages`) or has no Pages site, only uploads them as an artifact. | `contents: read`, `pages: write`, `id-token: write` |
 | `visibility-changed.yml` | Called `on: public`: when the repository is made public, opens an issue saying to apply its settings again (see [Changing visibility](#changing-visibility)). | `issues: write` |
 
 Each file’s header documents its inputs and shows a caller. A workflow can’t hold more permissions than its caller grants, so callers grant at least the column above.
@@ -34,7 +34,7 @@ A version tag never exists before its commit passes on the main branch, and the 
 
 If a merge changes workflow files while step 2 is running, GitHub can refuse the tag in step 3, since the App has no Workflows permission. The job then prints the commands to tag the commit by hand.
 
-A tag pushed by hand joins at step 4; if no passing run is found, or its packages have expired, the tests run first. A tag that isn’t on the main branch, or doesn’t match the version file, fails and drafts nothing.
+A tag pushed by hand joins at step 4; if no passing run is found, or its packages have expired, the tests run first. In a private repository with `skip-private-tests`, steps 2 and 4 don’t test or build anything, so the tag marks an untested commit and the draft has no packages; run the caller on the tag by hand to add them. A tag that isn’t on the main branch, or doesn’t match the version file, fails and drafts nothing.
 
 ### Composite actions (`actions/`)
 
@@ -117,7 +117,7 @@ GitHub offers less to a private repository, and how much less depends on the own
 | Private vulnerability reporting | yes | skipped | skipped |
 | Labels, Dependabot, branch deletion, wiki and Projects, token permissions, variables, secrets | yes | yes | yes |
 
-So a private repository’s docs are still built in CI (`doxygen-pages.yml` uploads them as an artifact and deploys only when a Pages site exists) but aren’t published unless `--private-pages` says so, since a Pages site is public even when its repository isn’t. Private sites need an organization on GitHub Enterprise Cloud.
+A Pages site is public even when its repository isn’t, so a private repository’s docs are published only if both of these ask for it: `--private-pages` here, which creates the site, and `private-pages: true` in the caller of `doxygen-pages.yml`, which deploys to it. Otherwise that workflow only uploads them as an artifact. Private sites need an organization on GitHub Enterprise Cloud.
 
 A private lucenaWorkflows also has to let the owner’s other repositories use its workflows (Settings → Actions → Access); see below.
 

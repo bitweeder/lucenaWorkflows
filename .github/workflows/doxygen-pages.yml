@@ -11,11 +11,15 @@
 # on the image and a pinned Doxygen release (checked against its SHA-256),
 # then publishes them with GitHub’s own Pages actions. The repository’s Pages
 # source (Settings → Pages → Build and deployment) must be “GitHub Actions”;
-# `tools/settings/apply-settings.sh --pages` sets it. When the repository has
-# no Pages site (a private repository’s, unless `--private-pages`), the docs
-# are built and uploaded as the `github-pages` artifact but not deployed, and
-# the run says so instead of failing. The caller chooses when
-# to run, typically pushes to the main branch that touch what the docs are
+# `tools/settings/apply-settings.sh --pages` sets it.
+#
+# A Pages site is public even when its repository is private, so a private
+# repository’s docs are never deployed, even if it has a site, unless the caller
+# sets `private-pages`. Then, or when there’s no site, the docs are built and
+# uploaded as the `github-pages` artifact, which only people who can read the
+# repository can download, and the run says so instead of failing.
+#
+# The caller chooses when to run, typically pushes to the main branch that touch what the docs are
 # built from (an `on.push.paths` filter), plus `workflow_dispatch`:
 #
 #   concurrency:
@@ -61,6 +65,10 @@ on:
         description: "The SHA-256 of that release’s Linux binary archive"
         type: string
         default: "75419ef4f446fc1c24ef12514b574e66e898ee6f527c6ae2ad84f91a905823c2"
+      private-pages:
+        description: "Deploy a private repository’s docs too, if it has a Pages site; anyone can read them there"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -131,21 +139,34 @@ jobs:
           cp "${INDEX_REDIRECT}" "${HTML_DIR}/index.html"
         fi
 
-    # A private repository usually has no site: its docs would be public.
+    # Asks GitHub, rather than the event, whether the repository is private: it
+    # may have changed since. If GitHub doesn’t answer, nothing is deployed.
     - name: Check Pages
       id: pages
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
         GH_REPO: ${{ github.repository }}
+        PRIVATE_PAGES: ${{ inputs.private-pages }}
       run: |
         set -euo pipefail
-        if gh api "repos/${GH_REPO}/pages" > /dev/null 2>&1; then
-          echo "published=true" >> "${GITHUB_OUTPUT}"
-        else
+        skip() {
           echo "published=false" >> "${GITHUB_OUTPUT}"
-          echo "::notice title=Docs not deployed::${GH_REPO} has no GitHub Pages site, so the docs are only uploaded as an artifact. A private repository gets one only with \`apply-settings.sh --pages --private-pages\`."
+          echo "::notice title=Docs not deployed::$1, so the docs are only uploaded as an artifact."
+          exit 0
+        }
+
+        if [ "${PRIVATE_PAGES}" != "true" ]; then
+          private="$(gh api "repos/${GH_REPO}" --jq .private 2> /dev/null)" || private=unknown
+          case "${private}" in
+            false) ;;
+            true) skip "${GH_REPO} is private and its site would be public" ;;
+            *) skip "GitHub didn't say whether ${GH_REPO} is private" ;;
+          esac
         fi
+
+        gh api "repos/${GH_REPO}/pages" > /dev/null 2>&1 || skip "${GH_REPO} has no GitHub Pages site"
+        echo "published=true" >> "${GITHUB_OUTPUT}"
 
     - name: Upload Pages Artifact
       uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5

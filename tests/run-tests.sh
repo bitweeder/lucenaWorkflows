@@ -26,6 +26,7 @@
 #     that changes.yml defers exactly the merges it bumps
 #   - tag-merge.yml’s steps, against a local bare remote, and
 #     draft-release.yml’s, against a stub `gh`
+#   - doxygen-pages.yml’s Check Pages step, against a stub `gh`
 #   - lint.yml’s hadolint step, against a stub `hadolint`
 #   - tools/check-pins.sh, against a stub `curl`
 #   - tools/settings/apply-settings.sh’s App options and repository settings, as dry runs
@@ -276,7 +277,8 @@ if python3 -c 'import yaml' 2> /dev/null; then
 	expect "choose: manual needs a part" 1 'needs bump' choose EVENT=workflow_dispatch REQUESTED=
 
 	defer() {
-		env -i PATH="${PATH}" HOME="${HOME}" DEFAULT_BUMP=patch TAG_LABELED=false TESTED_RUN= BRANCH_RUN= CLASSIFIED= CODE= FOUND= NUMBER= LABELS= "$@" \
+		env -i PATH="${PATH}" HOME="${HOME}" DEFAULT_BUMP=patch TAG_LABELED=false TESTED_RUN= BRANCH_RUN= CLASSIFIED= CODE= FOUND= NUMBER= LABELS= \
+			EVENT=push PRIVATE=false SKIP_PRIVATE_TESTS=false "$@" \
 			python3 "${root}/tests/run-step.py" "${root}/.github/workflows/changes.yml" classify "Check for a Version Bump"
 	}
 
@@ -294,6 +296,27 @@ if python3 -c 'import yaml' 2> /dev/null; then
 	expect "defer: tested branch, bump commit" 0 'output: code=false' defer CLASSIFIED=true CODE=true FOUND=false BRANCH_RUN=9
 	expect "defer: tested branch, but a bump follows" 0 'output: deferred=true' defer "${merged[@]}" 'LABELS=[]' BRANCH_RUN=9
 	expect "defer: untested branch" 0 'output: code=true' defer "${merged[@]}" 'LABELS=[]' DEFAULT_BUMP=none
+
+	# `tests` is `code`, except in a private repository that skips them.
+	code_run=(CLASSIFIED=true CODE=true FOUND=false)
+	for private in true false ''; do
+		for skip in true false; do
+			for event in push workflow_dispatch; do
+				tests=true
+				if [ "${private}${skip}${event}" = "truetruepush" ]; then tests=false; fi
+				expect "tests: private=${private} skip=${skip} ${event}" 0 "output: tests=${tests}\$" \
+					defer "${code_run[@]}" PRIVATE="${private}" SKIP_PRIVATE_TESTS="${skip}" EVENT="${event}"
+			done
+		done
+	done
+	private=(PRIVATE=true SKIP_PRIVATE_TESTS=true)
+	expect "tests: a private repository still lints" 0 'output: code=true' defer "${code_run[@]}" "${private[@]}"
+	expect "tests: private tag" 0 'output: tests=false' defer CLASSIFIED=false "${private[@]}"
+	expect "tests: private tag by hand" 0 'output: tests=true' defer CLASSIFIED=false "${private[@]}" EVENT=workflow_dispatch
+	expect "tests: docs-only" 0 'output: tests=false' defer CLASSIFIED=true CODE=false
+	expect "tests: deferred" 0 'output: tests=false' defer "${merged[@]}" 'LABELS=[]'
+	expect "tests: private merge is still deferred" 0 'output: deferred=true' defer "${merged[@]}" 'LABELS=[]' "${private[@]}"
+	expect "tests: tested tag" 0 'output: tests=false' defer CLASSIFIED=false TESTED_RUN=42
 
 	merge=(EVENT=push PR_FOUND=true PR_NUMBER=7 BEFORE=aaa SHA=bbb)
 	expect "choose: patch label" 0 'output: level=patch' choose "${merge[@]}" 'PR_LABELS=["version:patch"]' DEFAULT_BUMP=none
@@ -414,6 +437,10 @@ expect "tested-run: failed run" 0 '^run-id=$' tested \
 	STUB_JOBS='{"jobs":[{"name":"lint / Lint","conclusion":"success"},{"name":"CI Result","conclusion":"failure"}]}'
 expect "tested-run: deferred run" 0 '^run-id=$' tested \
 	STUB_JOBS='{"jobs":[{"name":"lint","conclusion":"skipped"},{"name":"CI Result","conclusion":"success"}]}'
+expect "tested-run: linted but not built" 0 '^run-id=$' tested PACKAGES=false \
+	STUB_JOBS='{"jobs":[{"name":"lint / Lint","conclusion":"success"},{"name":"build","conclusion":"skipped"},{"name":"CI Result","conclusion":"success"}]}'
+expect "tested-run: linted and built" 0 '^run-id=42$' tested \
+	STUB_JOBS='{"jobs":[{"name":"lint / Lint","conclusion":"success"},{"name":"build / Ubuntu","conclusion":"success"},{"name":"CI Result","conclusion":"success"}]}'
 expect "tested-run: expired packages" 0 '^run-id=$' tested STUB_ARTIFACTS='{"artifacts":[{"name":"package-linux","expired":true}]}'
 expect "tested-run: no packages" 0 '^run-id=$' tested STUB_ARTIFACTS='{"artifacts":[{"name":"test-log","expired":false}]}'
 expect "tested-run: packages not needed" 0 '^run-id=42$' tested STUB_ARTIFACTS='{"artifacts":[]}' PACKAGES=false
@@ -657,6 +684,43 @@ STUB
 	expect "draft: tag not on main" 1 "isn't on main" draft_step "Check Branch" STUB_STATUS=diverged
 else
 	echo "skipped: tag-merge.yml and draft-release.yml (need Python with PyYAML)"
+fi
+
+#	doxygen-pages.yml’s Check Pages step: which repositories’ docs are deployed
+
+if python3 -c 'import yaml' 2> /dev/null; then
+	pages_stub="${work}/pages-stub"
+	mkdir -p "${pages_stub}"
+	cat > "${pages_stub}/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$2" in
+	repos/o/r) [ -n "${STUB_PRIVATE}" ] && echo "${STUB_PRIVATE}" ;;
+	repos/o/r/pages) [ "${STUB_SITE}" = "true" ] ;;
+	*) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+STUB
+	chmod +x "${pages_stub}/gh"
+
+	# check_pages <private: true, false, or empty if the API fails> <has a site> <private-pages>
+	check_pages() {
+		env PATH="${pages_stub}:${PATH}" GH_REPO=o/r STUB_PRIVATE="$1" STUB_SITE="$2" PRIVATE_PAGES="$3" \
+			python3 "${root}/tests/run-step.py" "${root}/.github/workflows/doxygen-pages.yml" build "Check Pages"
+	}
+
+	expect "pages: public" 0 'output: published=true' check_pages false true false
+	expect "pages: public without a site" 0 'output: published=false' check_pages false false false
+	expect "pages: private with a site" 0 'output: published=false' check_pages true true false
+	expect "pages: private says why" 0 'is private and its site would be public' check_pages true true false
+	expect "pages: private without a site" 0 'output: published=false' check_pages true false false
+	expect "pages: visibility unknown" 0 'output: published=false' check_pages '' true false
+	expect "pages: private-pages" 0 'output: published=true' check_pages true true true
+	expect "pages: private-pages without a site" 0 'output: published=false' check_pages true false true
+	expect "pages: the deploy job obeys" 0 "^needs\.build\.outputs\.published == 'true'\$" python3 -c '
+import sys, yaml
+print(yaml.safe_load(open(sys.argv[1], encoding="utf-8"))["jobs"]["deploy"]["if"])' \
+		"${root}/.github/workflows/doxygen-pages.yml"
+else
+	echo "skipped: doxygen-pages.yml (needs Python with PyYAML)"
 fi
 
 #	lint.yml’s hadolint step: which files it checks

@@ -58,7 +58,9 @@
 #   --private-pages          let --pages publish a private repository’s site,
 #                            which is public all the same (it needs a paid
 #                            plan); without it, a private repository’s site is
-#                            unpublished
+#                            unpublished. The docs are deployed there only if
+#                            the caller of `doxygen-pages.yml` also sets
+#                            `private-pages`
 #   --pages-homepage         make the Pages URL the repository’s website while
 #                            the site is published, and clear it once it isn’t
 #   --var NAME=VALUE         set an Actions variable; repeatable
