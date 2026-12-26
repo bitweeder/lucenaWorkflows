@@ -1,3 +1,5 @@
+[![Actions Status](https://github.com/bitweeder/lucenaWorkflows/actions/workflows/self-test.yml/badge.svg?branch=main)](https://github.com/bitweeder/lucenaWorkflows/actions/workflows/self-test.yml)
+
 # lucenaWorkflows
 
 Shared CI, release automation and CMake modules for Lucena projects, extracted from [lucenaBAL](https://github.com/bitweeder/lucenaBAL). Projects call the reusable workflows and composite actions by version (`@v2`) and fetch the CMake modules at the same version, so a fix here reaches every project when it moves to the new version.
