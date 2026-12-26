@@ -984,6 +984,16 @@ if [ "${1:-}" = "--fixture" ]; then
 		expect "fixture ${kind}: pack" 0 'generated' bash -c "cd '${build}' && cpack -C Release"
 	done
 
+	# A single-config build with no build type, whose configuration name is
+	# empty. Twice, since the install test once deleted its own cache script.
+	build="${work}/fixture-no-config"
+	expect "no build type: configure" 0 '' env -u CMAKE_BUILD_TYPE cmake -G "Unix Makefiles" \
+		-S "${root}/tests/fixture" -B "${build}" -DLWF_KIND=LIBRARY \
+		"${gtest_args[@]+"${gtest_args[@]}"}"
+	expect "no build type: build" 0 '' cmake --build "${build}"
+	expect "no build type: test" 0 '100% tests passed' ctest --test-dir "${build}" --output-on-failure
+	expect "no build type: test again" 0 '100% tests passed' ctest --test-dir "${build}" --output-on-failure
+
 	# The Empty platform, in the build tree and in the installed package’s
 	# consumer, which prints the platform it was given.
 	build="${work}/fixture-empty"

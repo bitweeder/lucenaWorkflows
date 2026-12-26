@@ -103,13 +103,18 @@ function (lucena_add_install_test)
 	list (JOIN LUCENA_ALLOWED_DIRS "|" LUCENA_allowed)
 	list (JOIN LUCENA_CONSUMER_ARGS "|" LUCENA_consumer_args)
 
+	#	The test empties its work directory, so that must never be
+	#	`LUCENA_dir` itself, which holds the cache script. A single-config build
+	#	without a `CMAKE_BUILD_TYPE` has no configuration name to add.
+	set (LUCENA_work "${LUCENA_dir}/$<IF:$<BOOL:$<CONFIG>>,$<CONFIG>,NoConfig>")
+
 	add_test (
 		NAME ${LUCENA_NAME}
 		COMMAND
 			${CMAKE_COMMAND}
 				-DLUCENA_BUILD_DIR=${PROJECT_BINARY_DIR}
 				-DLUCENA_CONFIG=$<CONFIG>
-				-DLUCENA_WORK_DIR=${LUCENA_dir}/$<CONFIG>
+				"-DLUCENA_WORK_DIR=${LUCENA_work}"
 				"-DLUCENA_ALLOWED_DIRS=${LUCENA_allowed}"
 				"-DLUCENA_GENERATOR=${CMAKE_GENERATOR}"
 				"-DLUCENA_GENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
