@@ -18,8 +18,8 @@
 #   - The standard rulesets (see `apply-settings.sh`), with `Self Test
 #     Result` as `main`’s check: signed commits and pull requests, which an
 #     admin can bypass, and no force pushes or deletions at all.
-#   - The `version:*` labels. Merging a pull request labeled `version:minor` or
-#     `version:patch` releases it once `Self Test` passes, which needs the
+#   - The `version:*` labels. Merging a pull request releases it once `Self
+#     Test` passes, as a patch unless its label says otherwise, which needs the
 #     release App on this repository, with Contents read and
 #     write, and its credentials (`--secret RELEASE_APP_CLIENT_ID=<client-id>`
 #     and `--secret RELEASE_APP_PRIVATE_KEY=@<app>.private-key.pem`).

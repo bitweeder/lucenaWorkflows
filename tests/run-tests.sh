@@ -567,7 +567,7 @@ expect "tested-branch: bump that changes a template" 0 'changes v\.in' branch "$
 
 if python3 -c 'import yaml' 2> /dev/null; then
 	choose_release() {
-		env MAJOR_TAG=false 'ACTOR=lucena-release[bot]' MESSAGE= PR_FOUND= PR_NUMBER=7 PR_LABELS= VERSION_FROM=commit "$@" \
+		env DEFAULT_BUMP=none MAJOR_TAG=false 'ACTOR=lucena-release[bot]' MESSAGE= PR_FOUND= PR_NUMBER=7 PR_LABELS= VERSION_FROM=commit "$@" \
 			python3 "${root}/tests/run-step.py" "${root}/.github/workflows/tag-merge.yml" tag "Choose Release"
 	}
 	release_message=$'Bump version to 1.2.3 (#7)\n\nRelease-Version: 1.2.3'
@@ -583,6 +583,12 @@ if python3 -c 'import yaml' 2> /dev/null; then
 	expect "release: not a merge" 0 'output: tag=false' choose_release VERSION_FROM=tags PR_FOUND=false
 	expect "release: major" 0 'output: level=major' choose_release "${labeled[@]}" 'PR_LABELS=["version:major"]'
 	expect "release: major refused with a major tag" 1 'set up by hand' choose_release "${labeled[@]}" 'PR_LABELS=["version:major"]' MAJOR_TAG=true
+	expect "release: default patch" 0 'output: level=patch' choose_release "${labeled[@]}" 'PR_LABELS=["docs"]' DEFAULT_BUMP=patch
+	expect "release: none label beats the default" 0 'output: tag=false' choose_release "${labeled[@]}" 'PR_LABELS=["version:none"]' DEFAULT_BUMP=patch
+	expect "release: minor label beats the default" 0 'output: level=minor' choose_release "${labeled[@]}" 'PR_LABELS=["version:minor"]' DEFAULT_BUMP=patch
+	expect "release: not a merge, default patch" 0 'output: tag=false' choose_release VERSION_FROM=tags PR_FOUND=false DEFAULT_BUMP=patch
+	expect "release: default major refused with a major tag" 1 'set up by hand' choose_release "${labeled[@]}" 'PR_LABELS=[]' DEFAULT_BUMP=major MAJOR_TAG=true
+	expect "release: bad default refused" 1 'default-bump must be' choose_release "${labeled[@]}" 'PR_LABELS=[]' DEFAULT_BUMP=huge
 
 	remote="${work}/tag-remote.git"
 	repo="${work}/tag"
