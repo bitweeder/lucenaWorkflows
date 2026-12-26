@@ -69,6 +69,31 @@
 # the main branch, packages included. It must call its lint job `lint` and its
 # result job `CI Result`, skip lint and the tests together, and run on pushes.
 # The caller must grant `actions: read` and set `version-file`.
+#
+# With `skip-private-tests`, a private repository, whose Actions minutes are
+# billed, runs only the cheap jobs unless a run is started by hand
+# (`workflow_dispatch`). The `tests` output is `code`, but `false` in that case:
+#
+#   lint:
+#     needs: changes
+#     if: needs.changes.outputs.code == 'true'
+#     ...
+#   build:
+#     needs: changes
+#     if: needs.changes.outputs.tests == 'true'
+#     ...
+#
+# The job that skips has to be called `build`: `actions/tested-run` looks for it,
+# so a run without the tests never counts as having tested its commit. A tag may
+# then have no packages, which its release job must allow for:
+#
+#   release:
+#     with:
+#       run-id: ${{ needs.changes.outputs.tested-run }}
+#       require-packages: ${{ needs.changes.outputs.tests == 'true' || needs.changes.outputs.tested-run != '' }}
+#
+# The visibility is read on every run, so making the repository public turns its
+# tests on.
 
 name: Changes
 
@@ -111,10 +136,17 @@ on:
         description: "Report a docs-only merge with a version label as deferred; give `bump-version.yml` the same"
         type: boolean
         default: false
+      skip-private-tests:
+        description: "In a private repository, make `tests` `false` except in a run started by hand"
+        type: boolean
+        default: false
     outputs:
       code:
         description: "`true` when the tests should run"
         value: ${{ jobs.classify.outputs.code }}
+      tests:
+        description: "The same as `code`, but `false` when `skip-private-tests` applies; for the expensive jobs"
+        value: ${{ jobs.classify.outputs.tests }}
       deferred:
         description: "`true` when the commit was left to the version bump commit that follows it"
         value: ${{ jobs.classify.outputs.deferred }}
@@ -133,6 +165,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.result.outputs.code }}
+      tests: ${{ steps.result.outputs.tests }}
       deferred: ${{ steps.result.outputs.deferred }}
       tested-run: ${{ steps.tested.outputs.run-id }}
 
@@ -222,13 +255,21 @@ jobs:
         TAG_LABELED: ${{ inputs.tag-labeled }}
         TESTED_RUN: ${{ steps.tested.outputs.run-id }}
         BRANCH_RUN: ${{ steps.branch.outputs.run-id }}
+        EVENT: ${{ github.event_name }}
+        PRIVATE: ${{ github.event.repository.private }}
+        SKIP_PRIVATE_TESTS: ${{ inputs.skip-private-tests }}
       shell: bash
       run: |
         set -euo pipefail
         result() {
-          echo "code=$1" >> "${GITHUB_OUTPUT}"
-          echo "deferred=$2" >> "${GITHUB_OUTPUT}"
-          echo "code=$1 deferred=$2"
+          tests="$1"
+          if [ "${tests}" = "true" ] && [ "${SKIP_PRIVATE_TESTS}" = "true" ] \
+              && [ "${PRIVATE}" = "true" ] && [ "${EVENT}" != "workflow_dispatch" ]; then
+            tests=false
+            echo "::notice::Tests skipped: this repository is private. Run the workflow by hand to run them"
+          fi
+          printf '%s\n' "code=$1" "tests=${tests}" "deferred=$2" >> "${GITHUB_OUTPUT}"
+          echo "code=$1 tests=${tests} deferred=$2"
         }
 
         # For a commit no bump will follow: tested unless it’s docs-only or its
