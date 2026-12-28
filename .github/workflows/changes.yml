@@ -14,7 +14,7 @@
 # job passes without it.
 #
 #   changes:
-#     uses: bitweeder/lucenaWorkflows/.github/workflows/changes.yml@v2
+#     uses: bitweeder/lucenaWorkflows/.github/workflows/changes.yml@v3
 #     permissions:
 #       contents: read
 #       pull-requests: read
@@ -203,7 +203,7 @@ jobs:
     - name: Find Tested Run
       id: tested
       if: inputs.reuse-main-run && github.ref_type == 'tag'
-      uses: bitweeder/lucenaWorkflows/actions/tested-run@v2
+      uses: bitweeder/lucenaWorkflows/actions/tested-run@v3
       with:
         main-branch: ${{ inputs.main-branch }}
         version-file: ${{ inputs.version-file }}
@@ -212,7 +212,7 @@ jobs:
     - name: Classify
       id: docs
       if: steps.base.outputs.classify == 'true'
-      uses: bitweeder/lucenaWorkflows/actions/docs-only@v2
+      uses: bitweeder/lucenaWorkflows/actions/docs-only@v3
       with:
         base: ${{ steps.base.outputs.base }}
         patterns-file: ${{ inputs.patterns-file }}
@@ -227,7 +227,7 @@ jobs:
         steps.base.outputs.classify == 'true'
         && (steps.docs.outputs.code == 'true' || inputs.tag-labeled)
         && inputs.defer && github.ref == format('refs/heads/{0}', inputs.main-branch)
-      uses: bitweeder/lucenaWorkflows/actions/merged-pr@v2
+      uses: bitweeder/lucenaWorkflows/actions/merged-pr@v3
 
     # Not after a direct push, which Find Merge has already asked about. A bot’s
     # push is never a merge, but may be the bump commit on top of one.
@@ -238,7 +238,7 @@ jobs:
         && steps.base.outputs.classify == 'true' && steps.docs.outputs.code == 'true'
         && github.ref == format('refs/heads/{0}', inputs.main-branch)
         && (steps.merge.outputs.found != 'false' || endsWith(github.actor, '[bot]'))
-      uses: bitweeder/lucenaWorkflows/actions/tested-branch@v2
+      uses: bitweeder/lucenaWorkflows/actions/tested-branch@v3
       with:
         workflow: ${{ inputs.branch-workflow }}
         version-file: ${{ inputs.version-file }}

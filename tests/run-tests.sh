@@ -29,7 +29,8 @@
 #   - doxygen-pages.yml’s Check Pages step, against a stub `gh`
 #   - lint.yml’s hadolint step, against a stub `hadolint`
 #   - tools/check-pins.sh, against a stub `curl`
-#   - tools/settings/apply-settings.sh’s App options and repository settings, as dry runs
+#   - tools/settings/apply-settings.sh’s rulesets, environment, secrets and
+#     repository settings, as dry runs
 # With `--fixture`, it also configures, builds, tests and packs
 # `tests/fixture` as a header-only and as a compiled library, checks the
 # flags LucenaFlagDefaults and LucenaTargetDefaults give it, the formatting
@@ -828,8 +829,16 @@ case "$*" in
 		while [ $# -gt 0 ] && [ "$1" != "--jq" ]; do shift; done
 		jq -r "$2" <<<"${STUB_RULESETS:-[]}" ;;
 	"api repos/bitweeder/example --jq "*)
-		jq -r "$4" <<<"{\"visibility\": \"${STUB_VISIBILITY:-public}\", \"homepage\": \"${STUB_HOMEPAGE:-}\", \"owner\": {\"type\": \"${STUB_OWNER_TYPE:-User}\", \"login\": \"bitweeder\"}}" ;;
+		jq -r "$4" <<<"{\"visibility\": \"${STUB_VISIBILITY:-public}\", \"default_branch\": \"main\", \"homepage\": \"${STUB_HOMEPAGE:-}\", \"owner\": {\"type\": \"${STUB_OWNER_TYPE:-User}\", \"login\": \"bitweeder\"}}" ;;
 	"api repos/bitweeder/example/pages") [ -n "${STUB_PAGES:-}" ] ;;
+	# Like the real one, it prints an error’s body to stdout.
+	"api repos/bitweeder/example/environments/release --jq "*)
+		[ -n "${STUB_POLICIES:-}" ] || { echo '{"message":"Not Found"}'; exit 1; }
+		echo true ;;
+	"api repos/bitweeder/example/environments/release/deployment-branch-policies --jq "*)
+		[ -n "${STUB_POLICIES:-}" ] || { echo '{"message":"Not Found"}'; exit 1; }
+		jq -r "$4" <<<"{\"branch_policies\": ${STUB_POLICIES}}" ;;
+	"secret list "*) [ -z "${STUB_SECRETS:-}" ] || tr ',' '\n' <<<"${STUB_SECRETS}" ;;
 	"api user --jq .login") echo "${STUB_LOGIN:-bitweeder}" ;;
 	"api user --jq "*) echo "${STUB_PLAN:-free}" ;;
 	"api orgs/bitweeder --jq "*) [ -n "${STUB_PLAN:-}" ] && echo "${STUB_PLAN}" ;;
@@ -898,32 +907,70 @@ with_rulesets() {
 	STUB_RULESETS="${rulesets}" settings "$@"
 }
 
+# The rules of every ruleset, as `target:rule`, one per line.
+all_rules() { ruleset_json "$@" | jq -r '.[] | .target as $t | .rules[] | "\($t):\(.type)"'; }
+repeated_rules() { all_rules "$@" | sort | uniq -d | wc -l | tr -d ' '; }
+
+app_always='\{"actor_id":777,"actor_type":"Integration","bypass_mode":"always"\}'
+admin_always='\{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"\}'
+admin_pr='\{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"pull_request"\}'
+
 expect "rulesets: signatures" 0 '"type":"required_signatures"' hygiene --app-id 777
 expect "rulesets: checks from GitHub Actions" 0 '"context":"CI Result","integration_id":15368' hygiene --app-id 777
+expect "rulesets: --check" 0 '"required_status_checks":\[\{"context":"A b","integration_id":15368\},\{"context":"C","integration_id":15368\}\]' hygiene --check "A b" --check C
 expect "rulesets: not strict" 0 '"strict_required_status_checks_policy":false' hygiene --app-id 777
-expect "rulesets: one approval" 0 '"required_approving_review_count":1' hygiene --app-id 777
-expect "rulesets: App and admins bypass" 0 '^\[\{"actor_id":777,"actor_type":"Integration","bypass_mode":"always"\},\{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"\}\]$' bypass_of "Merge Hygiene" --app-id 777
+expect "rulesets: every rule" 0 '^branch:update branch:required_signatures branch:required_status_checks branch:deletion branch:non_fast_forward tag:deletion tag:update tag:creation $' bash -c "$(declare -f settings ruleset_json all_rules); work='${work}' settings_stub='${settings_stub}' root='${root}'; all_rules --app-id 777 | tr '\n' ' '"
+expect "rulesets: no rule repeated" 0 '^0$' repeated_rules --app-id 777
+expect "rulesets: Pull Requests Only bypass" 0 "^\\[${app_always},${admin_pr}\\]\$" bypass_of "Pull Requests Only" --app-id 777
+expect "rulesets: Merge Hygiene binds admins" 0 "^\\[${app_always}\\]\$" bypass_of "Merge Hygiene" --app-id 777
 expect "rulesets: no bypass for force pushes" 0 '^\[\]$' bypass_of "No force pushes or deletions" --app-id 777
-expect "rulesets: Release Tags bypass" 0 '"actor_id":777' bypass_of "Release Tags" --app-id 777
-expect "rulesets: --app-tags-only, Release Tags" 0 '^\[\{"actor_id":777,"actor_type":"Integration","bypass_mode":"always"\},\{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"\}\]$' bypass_of "Release Tags" --app-id 777 --app-tags-only
-expect "rulesets: --app-tags-only, Merge Hygiene" 0 '^\[\{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"\}\]$' bypass_of "Merge Hygiene" --app-id 777 --app-tags-only
-expect "rulesets: --app-tags-only with a slug" 0 '^\[\{"actor_id":5,' bypass_of "Merge Hygiene" --app-slug lucena-release --app-tags-only
+expect "rulesets: Release Tags bypass" 0 "^\\[${app_always},${admin_always}\\]\$" bypass_of "Release Tags" --app-id 777
+expect "rulesets: --app-tags-only, Release Tags" 0 "^\\[${app_always},${admin_always}\\]\$" bypass_of "Release Tags" --app-id 777 --app-tags-only
+expect "rulesets: --app-tags-only, Pull Requests Only" 0 "^\\[${admin_pr}\\]\$" bypass_of "Pull Requests Only" --app-id 777 --app-tags-only
+expect "rulesets: --app-tags-only, Merge Hygiene" 0 '^\[\]$' bypass_of "Merge Hygiene" --app-id 777 --app-tags-only
+expect "rulesets: --app-tags-only with a slug" 0 "^\\[${admin_pr}\\]\$" bypass_of "Pull Requests Only" --app-slug lucena-release --app-tags-only
 expect "rulesets: --app-tags-only needs the App" 2 'needs the App' settings --no-app --app-tags-only
-expect "rulesets: default rules" 0 '^required_signatures required_status_checks pull_request$' hygiene_rules --app-id 777
-expect "rulesets: --approvals 0" 0 '"required_approving_review_count":0' hygiene --approvals 0
-expect "rulesets: --no-pull-request" 0 '^required_signatures required_status_checks$' hygiene_rules --no-pull-request
-expect "rulesets: --no-signatures" 0 '^required_status_checks pull_request$' hygiene_rules --no-signatures
+expect "rulesets: --no-signatures" 0 '^required_status_checks$' hygiene_rules --no-signatures
+expect "rulesets: --no-checks" 0 '^required_signatures$' hygiene_rules --no-checks
+expect "rulesets: --check and --no-checks refused" 2 'not both' settings --check X --no-checks
+expect "rulesets: no empty Merge Hygiene" 0 '^$' hygiene --no-app --no-checks --no-signatures
+expect "rulesets: emptied Merge Hygiene deleted" 0 'DELETE repos/bitweeder/example/rulesets/11' with_rulesets '[{"id": 11, "name": "Merge Hygiene"}]' --no-app --no-checks --no-signatures
+for option in --approvals --no-pull-request --admin-bypass; do
+	expect "rulesets: ${option} removed" 2 'was removed in v3' settings "${option}" 1
+done
 expect "rulesets: Release Tags created" 0 'Creating ruleset .Release Tags.' settings --app-id 777
 expect "rulesets: updated in place" 0 "Updating ruleset 'Merge Hygiene' \\(11\\)" with_rulesets '[{"id": 11, "name": "Merge Hygiene"}]' --app-id 777
+expect "rulesets: the branch is protected first" 0 "^Creating ruleset 'Pull Requests Only'\$" bash -c "$(declare -f settings with_rulesets); work='${work}' settings_stub='${settings_stub}' root='${root}'; with_rulesets '[{\"id\": 11, \"name\": \"Merge Hygiene\"}]' --app-id 777 | grep ' ruleset ' | head -n 1"
 expect "rulesets: release tags renamed" 0 "Updating ruleset 'Release Tags' \\(22\\)" with_rulesets '[{"id": 22, "name": "release tags"}]' --app-id 777
 expect "rulesets: old default branch deleted" 0 'gh api --silent -X DELETE repos/bitweeder/example/rulesets/33' with_rulesets '[{"id": 33, "name": "default branch"}]' --app-id 777
-expect "rulesets: --approvals must be a number" 2 'takes a number' settings --approvals one
 
-# The repository settings v2 applies by default, and their options.
-expect "repo: defaults in one edit" 0 '^\+ gh repo edit bitweeder/example --delete-branch-on-merge --enable-wiki=false --enable-projects=false$' settings --no-app
+# The `release` environment and its secrets.
+main_policy='[{"id":1,"type":"branch","name":"main"}]'
+expect "environment: created" 0 '^\+ gh api -X PUT repos/bitweeder/example/environments/release ' settings --app-id 777
+expect "environment: main only" 0 '^\+ gh api --silent -X POST repos/bitweeder/example/environments/release/deployment-branch-policies -f name=main -f type=branch$' settings --app-id 777
+expect "environment: a missing one has no policies to delete" 0 '' lacks STUB_VISIBILITY=public 'DELETE' --app-id 777
+expect "environment: left alone when it's right" 0 '' lacks "STUB_POLICIES=${main_policy}" '^\+ .*environments' --app-id 777
+expect "environment: other policies removed" 0 'DELETE repos/bitweeder/example/environments/release/deployment-branch-policies/2$' in_state 'STUB_POLICIES=[{"id":1,"type":"branch","name":"main"},{"id":2,"type":"branch","name":"*"}]' --app-id 777
+expect "environment: a tag named main isn't the branch" 0 'POST .*deployment-branch-policies' in_state 'STUB_POLICIES=[{"id":3,"type":"tag","name":"main"}]' --app-id 777
+expect "environment: none without the App or its secrets" 0 '' lacks STUB_VISIBILITY=public 'nvironment' --no-app
+expect "env secret: stored there" 0 '^\+ gh secret set K --repo bitweeder/example --env release --body <value>$' settings --no-app --env-secret K=hidden
+expect "env secret: value not shown" 0 '' lacks STUB_VISIBILITY=public 'hidden' --no-app --env-secret K=hidden
+expect "env secret: from a file" 0 '^\+ gh secret set K --repo bitweeder/example --env release < k\.pem$' settings --no-app --env-secret K=@k.pem
+expect "env secret: no repository copy to delete" 0 '' lacks STUB_SECRETS=KK 'secret delete' --no-app --env-secret K=x
+expect "env secret: repository copy deleted last" 0 '^\+ gh secret delete K --repo bitweeder/example$' bash -c "$(declare -f settings); work='${work}' settings_stub='${settings_stub}' root='${root}'; export STUB_SECRETS=J,K; settings --no-app --env-secret K=x | grep '^+ gh secret' | tail -n 1"
+expect "secret: in the repository" 0 '^\+ gh secret set K --repo bitweeder/example --body <value>$' settings --no-app --secret K=x
+expect "env secret: the App's repository copy warned about" 0 'any branch can read it and push as the App' in_state STUB_SECRETS=RELEASE_APP_PRIVATE_KEY --app-id 777
+expect "env secret: no warning once it's moved" 0 '' lacks STUB_SECRETS=RELEASE_APP_PRIVATE_KEY 'push as the App' --app-id 777 --env-secret RELEASE_APP_PRIVATE_KEY=x
+expect "private free: env secret falls back, with a warning" 0 'K becomes a repository secret' in_state STUB_VISIBILITY=private --no-app --env-secret K=x
+expect "private free: no environment" 0 '' lacks STUB_VISIBILITY=private 'environments/|--env ' --app-id 777 --env-secret K=x
+expect "private pro: environment" 0 'environments/release' in_state "STUB_VISIBILITY=private STUB_PLAN=pro" --app-id 777
+
+# The repository settings applied by default, and their options.
+expect "repo: defaults in one edit" 0 '^\+ gh repo edit bitweeder/example --delete-branch-on-merge --enable-squash-merge --enable-merge-commit=false --enable-rebase-merge=false --squash-merge-commit-message pr-title --enable-wiki=false --enable-projects=false$' settings --no-app
 expect "repo: description and homepage" 0 "^\\+ gh repo edit bitweeder/example --description A\\\\ project --homepage https://example.com --delete-branch-on-merge" settings --no-app --description "A project" --homepage https://example.com
-expect "repo: old --delete-branch-on-merge still accepted" 0 '--delete-branch-on-merge --enable-wiki=false' settings --no-app --delete-branch-on-merge
-expect "repo: opt-outs leave nothing to edit" 0 '' lacks STUB_VISIBILITY=public 'gh repo edit' --no-app --no-delete-branch-on-merge --wiki --projects
+expect "repo: old --delete-branch-on-merge still accepted" 0 '--delete-branch-on-merge --enable-squash-merge' settings --no-app --delete-branch-on-merge
+expect "repo: opt-outs leave nothing to edit" 0 '' lacks STUB_VISIBILITY=public 'gh repo edit' --no-app --no-delete-branch-on-merge --all-merge-methods --wiki --projects
+expect "repo: --all-merge-methods" 0 '' lacks STUB_VISIBILITY=public 'merge-commit|rebase' --no-app --all-merge-methods
 expect "security: alerts" 0 '^\+ gh api --silent -X PUT repos/bitweeder/example/vulnerability-alerts$' settings --no-app
 expect "security: security updates" 0 '^\+ gh api --silent -X PUT repos/bitweeder/example/automated-security-fixes$' settings --no-app
 expect "security: push protection" 0 '"secret_scanning_push_protection": \{' settings --no-app

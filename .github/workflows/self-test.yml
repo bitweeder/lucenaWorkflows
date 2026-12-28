@@ -12,15 +12,15 @@
 # fixture), and runs `cmake-matrix.yml` on `tests/fixture` as a compiled
 # library, packing and checking each package. Pull requests run only the
 # Linux/GCC entry; pushes to `main` and manual runs run every default entry,
-# so `v2` still moves only after every platform passes. A change to the
+# so `v3` still moves only after every platform passes. A change to the
 # Windows or macOS steps should get a manual run on its branch before merging.
 # `Self Test Result` is the check to require. On `main`, a passing run then
 # releases the merged pull request (`tag-merge.yml`): a minor version if it’s
 # labeled `version:minor`, nothing if `version:none`, otherwise a patch.
 #
-# The reusable workflows call this repository’s actions at `@v2`, not at the
+# The reusable workflows call this repository’s actions at `@v3`, not at the
 # commit being tested, since a reusable workflow can’t name its own ref; the
-# matrix job therefore tests the actions as `v2` has them. Move `v2` only
+# matrix job therefore tests the actions as `v3` has them. Move `v3` only
 # after a release whose actions pass here (`tools/release.sh`).
 
 name: Self Test
@@ -95,7 +95,7 @@ jobs:
         needs: ${{ toJSON(needs) }}
 
   # Releases a merged pull request, as a patch unless its label says otherwise
-  # (`version:none` for no release): tags it and moves `v2`, now that every
+  # (`version:none` for no release): tags it and moves `v3`, now that every
   # platform has passed.
   tag:
     needs: result

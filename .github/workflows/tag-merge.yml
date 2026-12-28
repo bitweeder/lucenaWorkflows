@@ -32,7 +32,7 @@
 #       !cancelled() && needs.result.result == 'success'
 #       && github.event_name == 'push' && github.ref == 'refs/heads/main'
 #       && contains(github.event.head_commit.message, 'Release-Version: ')
-#     uses: bitweeder/lucenaWorkflows/.github/workflows/tag-merge.yml@v2
+#     uses: bitweeder/lucenaWorkflows/.github/workflows/tag-merge.yml@v3
 #     permissions:
 #       contents: read
 #       pull-requests: read
@@ -49,6 +49,11 @@
 # branch’s latest commit. That takes a merge that changes them while this
 # commit’s tests are still running; the job then fails and prints the commands
 # to tag it by hand.
+#
+# The job runs in the `release` environment (`environment`), which holds the
+# App’s secrets and accepts only the main branch’s runs. The caller passes them
+# by name all the same. Secrets still in the repository work too, but there a
+# workflow on any branch can read them.
 
 name: Tag Merge
 
@@ -67,6 +72,10 @@ on:
         description: "With `tags`: also move the major tag `vX`"
         type: boolean
         default: false
+      environment:
+        description: "The environment that holds the App’s secrets; without such secrets, the repository’s are used"
+        type: string
+        default: release
     secrets:
       app-client-id:
         required: true
@@ -83,14 +92,20 @@ jobs:
     name: Tag Merge
     runs-on: ubuntu-latest
 
+    # Only the main branch’s runs may use it (`apply-settings.sh`), so no other
+    # branch’s workflow can read the App’s key.
+    environment:
+      name: ${{ inputs.environment }}
+      deployment: false
+
     steps:
     - name: Find Pull Request
       id: pr
       if: inputs.version-from == 'tags'
-      uses: bitweeder/lucenaWorkflows/actions/merged-pr@v2
+      uses: bitweeder/lucenaWorkflows/actions/merged-pr@v3
 
     # The steps’ scripts are inline, not in an action: this repository runs
-    # this file before `v2` has it.
+    # this file before `v3` has it.
     - name: Choose Release
       id: plan
       env:
