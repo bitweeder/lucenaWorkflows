@@ -21,7 +21,7 @@
 #   lint:
 #     needs: changes
 #     if: needs.changes.outputs.code == 'true'
-#     uses: bitweeder/lucenaWorkflows/.github/workflows/lint.yml@v2
+#     uses: bitweeder/lucenaWorkflows/.github/workflows/lint.yml@v3
 
 name: Lint
 

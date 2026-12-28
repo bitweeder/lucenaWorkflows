@@ -16,13 +16,14 @@
 #     usable from the owner’s other repositories if Actions access allows
 #     it (“Accessible from repositories owned by the user”).
 #   - The standard rulesets (see `apply-settings.sh`), with `Self Test
-#     Result` as `main`’s check: signed commits and pull requests, which an
-#     admin can bypass, and no force pushes or deletions at all.
+#     Result` as `main`’s check: it changes only when an admin merges a pull
+#     request whose commits are signed and whose check passed.
 #   - The `version:*` labels. Merging a pull request releases it once `Self
 #     Test` passes, as a patch unless its label says otherwise, which needs the
 #     release App on this repository, with Contents read and
-#     write, and its credentials (`--secret RELEASE_APP_CLIENT_ID=<client-id>`
-#     and `--secret RELEASE_APP_PRIVATE_KEY=@<app>.private-key.pem`).
+#     write, and its credentials in the `release` environment (`--env-secret
+#     RELEASE_APP_CLIENT_ID=<client-id>` and `--env-secret
+#     RELEASE_APP_PRIVATE_KEY=@<app>.private-key.pem`).
 #   - Only that App and admins can create, move or delete `v*` tags: the full
 #     ones (`v1.2.3`), and the major ones (`v1`) that every project’s CI runs
 #     and each release moves. The App pushes only tags, so it doesn’t bypass
@@ -31,7 +32,7 @@
 #
 # Check by hand: Settings → Actions → General must not require actions to be
 # pinned to a full-length commit SHA. The workflows call this repository’s own
-# actions at `v2`, so `Self Test` fails at startup with that requirement on.
+# actions at `v3`, so `Self Test` fails at startup with that requirement on.
 # The same goes for every repository that calls these workflows.
 
 set -euo pipefail

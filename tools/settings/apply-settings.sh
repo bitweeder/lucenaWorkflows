@@ -31,23 +31,22 @@
 #                            login (SLUG[bot]), not its display name. A private
 #                            App usually can’t be looked up with `gh`’s own
 #                            login, even by its owner; use --app-id for one.
-#   --app-tags-only          let the App bypass “Release Tags” but not “Merge
-#                            Hygiene”, for a repository where it only pushes
-#                            tags (`tag-merge.yml` with `version-from: tags`)
+#   --app-tags-only          let the App bypass “Release Tags” but nothing on
+#                            the default branch, for a repository where it only
+#                            pushes tags (`tag-merge.yml` with `version-from:
+#                            tags`)
 #   --no-app                 the repository has no release App (it doesn’t
 #                            bump versions or tag releases through one), so
 #                            don’t warn that none was given
 #   --check NAME             a status check the default branch requires,
 #                            from GitHub Actions; repeatable; default
 #                            `CI Result`
-#   --approvals N            approving reviews a pull request needs; default 1
-#   --no-pull-request        don’t require pull requests
+#   --no-checks              require no status check, for a repository without
+#                            CI: nobody can merge past a check that never
+#                            reports
 #   --no-signatures          don’t require signed commits
 #   --no-labels              skip the `version:*` labels
-#   --no-branch-ruleset      skip both default-branch rulesets
-#   --admin-bypass MODE      let repository admins bypass “Merge Hygiene” and
-#                            “Release Tags”: `always` (default), `pull_request`
-#                            (only when merging a pull request) or `none`
+#   --no-branch-ruleset      skip the three default-branch rulesets
 #   --no-tag-ruleset         skip “Release Tags”
 #   --tag-pattern PATTERN    the tags it protects; default `refs/tags/v*`
 #   --no-tag-creation        let anyone with write access create those tags
@@ -64,8 +63,16 @@
 #   --pages-homepage         make the Pages URL the repository’s website while
 #                            the site is published, and clear it once it isn’t
 #   --var NAME=VALUE         set an Actions variable; repeatable
-#   --secret NAME=VALUE      set an Actions secret; `NAME=@FILE` reads it
-#                            from a file; repeatable
+#   --secret NAME=VALUE      set a repository secret; `NAME=@FILE` reads it
+#                            from a file; repeatable. A workflow on any branch
+#                            can read it, so keep it for low-privilege tokens
+#                            that CI needs everywhere
+#   --env-secret NAME=VALUE  set a secret in the `release` environment, which
+#                            only the default branch’s runs can read, and
+#                            delete any repository secret with the same name;
+#                            `NAME=@FILE` and repeating work as for --secret.
+#                            Use it for whatever can change something, such as
+#                            the release App’s credentials
 #   --description TEXT       set the repository’s description
 #   --homepage URL           set the repository’s website (e.g. its Pages URL)
 #   --no-delete-branch-on-merge
@@ -73,6 +80,9 @@
 #                            (by default it’s turned on); the old
 #                            --delete-branch-on-merge is accepted and does
 #                            nothing
+#   --all-merge-methods      leave the pull request merge methods alone (by
+#                            default only squash merges are allowed, with the
+#                            pull request’s title as the message)
 #   --wiki                   leave the wiki alone (by default it’s turned off)
 #   --projects               leave Projects alone (by default it’s turned off)
 #   --no-security            leave security settings alone (by default:
@@ -93,29 +103,63 @@
 #                            visibility (see “Changing visibility” below)
 #   --yes                    don’t ask before changing the visibility
 #
-# The rulesets, as lucenaBAL first set them up:
-#   - “Merge Hygiene” on the default branch: signed commits; the checks, from
-#     GitHub Actions only (so no other integration can report them), required
-#     on a pull request’s own head but not up to date with the branch, since
-#     every merge is followed by a version bump commit that would otherwise
-#     make every other pull request stale; a pull request with an approval.
-#     The release App bypasses it (its bump and release commits are pushed
-#     directly, unsigned), and so do admins (a sole maintainer can’t approve
-#     their own pull request). With --app-tags-only the App doesn’t.
+# The rulesets. All the rules that apply to a branch are enforced together, so
+# each rule is in one ruleset only, and there’s one ruleset per bypass list:
+#
+#   ruleset                      rules                    App       admins
+#   “Pull Requests Only”         update                   always¹   only to merge
+#                                                                   a pull request
+#   “Merge Hygiene”              required checks,         always¹   no
+#                                signed commits
+#   “No force pushes or          deletion,                no        no
+#   deletions”                   non-fast-forward
+#   “Release Tags”               creation, update,        always    always
+#                                deletion
+#
+#   ¹ no with --app-tags-only
+#
+#   - “Pull Requests Only” on the default branch: nobody pushes to it, and only
+#     an admin merges into it. An admin’s bypass works only for merging a pull
+#     request, so GitHub asks to confirm it each time. There’s no `pull_request`
+#     rule asking for an approval as well: `update` already stops everyone it
+#     would, and an approval only proves that someone’s token gave it. The
+#     release App bypasses it, since its bump and release commits are pushed
+#     directly.
+#   - “Merge Hygiene” on the default branch: signed commits, a pull request’s
+#     own included even when it’s squashed; and the checks, from GitHub Actions
+#     only (so no other integration can report them), required on a pull
+#     request’s own head but not up to date with the branch, since every merge
+#     is followed by a version bump commit that would otherwise make every
+#     other pull request stale. It binds admins too. If a check can’t report
+#     (say, GitHub Actions is down), disable this ruleset in the repository’s
+#     settings for as long as it takes. The App bypasses it, since its commits
+#     are unsigned and untested when it pushes them.
 #   - “No force pushes or deletions” on the default branch, with no bypass
-#     at all, so not even the App or an admin can rewrite or delete it. That’s
-#     why it’s a separate ruleset.
-#   - “Release Tags”: release tags can’t be moved or deleted, and, unless
-#     --no-tag-creation, only the App and admins can create them.
+#     at all, so not even the App or an admin can rewrite or delete it.
+#   - “Release Tags”: only the App and admins can move or delete release tags,
+#     or, unless --no-tag-creation, create them. Blocking updates blocks force
+#     pushes too.
 # Each is updated in place when it exists. Earlier versions of this script
 # made “default branch” and “release tags”: the first is deleted once the new
 # ones exist, and the second is renamed.
+#
+# So whoever pushes branches for pull requests, an agent included, needs an
+# account of its own without the admin role: an admin’s key can push release
+# tags, and an admin’s token can merge.
+#
+# The `release` environment. `bump-version.yml`, `tag-merge.yml` and
+# `tag-release.yml` run in it, and it accepts runs of the default branch only.
+# The App’s credentials belong there: a workflow pushed to any branch can read
+# a repository secret, and so could push to the default branch as the App. The
+# script creates it when it’s given the App or an --env-secret.
 #
 # Since v2 it also sets, unless an option above says not to, the repository
 # settings every Lucena project shares: head branches deleted once merged; no
 # wiki or Projects; Dependabot alerts and security updates, and secret
 # scanning with push protection; and a read-only `GITHUB_TOKEN` by default
 # that can’t approve pull requests. v1 changed none of these unless asked.
+# Since v3, squash merges only: GitHub can’t sign a rebase merge, and one commit
+# per pull request keeps each merge, its version and its revert together.
 #
 # Public and private repositories. The script reads the repository’s
 # visibility (`internal` counts as private) and its owner’s plan (`free`,
@@ -125,6 +169,9 @@
 #
 #   setting                     public   private, Free   private, paid plan
 #   rulesets                    yes      no              yes
+#   `release` environment       yes      no; its secrets yes
+#                                        go in the
+#                                        repository
 #   Pages (--pages)             yes      no              --private-pages only;
 #                                                        the site is public
 #   secret scanning, push       yes      no              organizations with
@@ -137,7 +184,8 @@
 # rulesets but doesn’t enforce them.
 #
 # Changing visibility. Run the script again after any change; it converges
-# either way. Going public adds the rulesets, Pages, secret scanning and
+# either way. Going public adds the rulesets, the environment (pass its secrets
+# again with --env-secret), Pages, secret scanning and
 # vulnerability reporting that the new visibility allows. Going private
 # unpublishes the Pages site (its docs would stay public otherwise) unless
 # --private-pages, clears a --pages-homepage website, and leaves the rest
@@ -159,9 +207,11 @@
 #     lists (which name it by ID). In an organization, organization secrets
 #     replace the per-repository ones.
 #   - storing its client ID and private key as the secrets the workflows
-#     name (e.g. `--secret RELEASE_APP_CLIENT_ID=Iv23… --secret
-#     RELEASE_APP_PRIVATE_KEY=@app.private-key.pem`)
-#   - removing classic branch protection that duplicates the ruleset: classic
+#     name (e.g. `--env-secret RELEASE_APP_CLIENT_ID=Iv23… --env-secret
+#     RELEASE_APP_PRIVATE_KEY=@app.private-key.pem`), once the repository’s
+#     callers on the default branch use v3: v2’s workflows can’t read them
+#     there
+#   - removing classic branch protection that duplicates the rulesets: classic
 #     protection can’t let an App bypass required checks
 
 set -euo pipefail
@@ -175,10 +225,8 @@ no_app=false
 checks=()
 labels=true
 branch_ruleset=true
-pull_request=true
-approvals=1
+require_checks=true
 signatures=true
-admin_bypass=always
 tag_ruleset=true
 tag_pattern="refs/tags/v*"
 tag_creation=true
@@ -189,11 +237,14 @@ new_visibility=""
 yes=false
 vars=()
 secrets=()
+env_secrets=()
+environment=release
 description=""
 description_set=false
 homepage=""
 homepage_set=false
 delete_branch=true
+squash_only=true
 wiki=false
 projects=false
 security=true
@@ -216,10 +267,12 @@ while [ $# -gt 0 ]; do
 		--check) checks+=("$2"); shift 2 ;;
 		--no-labels) labels=false; shift ;;
 		--no-branch-ruleset) branch_ruleset=false; shift ;;
-		--approvals) approvals="$2"; shift 2 ;;
-		--no-pull-request) pull_request=false; shift ;;
+		--no-checks) require_checks=false; shift ;;
 		--no-signatures) signatures=false; shift ;;
-		--admin-bypass) admin_bypass="$2"; shift 2 ;;
+		--approvals | --no-pull-request | --admin-bypass)
+			echo "$1 was removed in v3: nobody pushes to the default branch, and admins merge pull requests into it once the checks pass" >&2
+			exit 2
+			;;
 		--no-tag-ruleset) tag_ruleset=false; shift ;;
 		--tag-pattern) tag_pattern="$2"; shift 2 ;;
 		--no-tag-creation) tag_creation=false; shift ;;
@@ -230,10 +283,12 @@ while [ $# -gt 0 ]; do
 		--yes) yes=true; shift ;;
 		--var) vars+=("$2"); shift 2 ;;
 		--secret) secrets+=("$2"); shift 2 ;;
+		--env-secret) env_secrets+=("$2"); shift 2 ;;
 		--description) description="$2"; description_set=true; shift 2 ;;
 		--homepage) homepage="$2"; homepage_set=true; shift 2 ;;
 		--delete-branch-on-merge) delete_branch=true; shift ;;
 		--no-delete-branch-on-merge) delete_branch=false; shift ;;
+		--all-merge-methods) squash_only=false; shift ;;
 		--wiki) wiki=true; shift ;;
 		--projects) projects=true; shift ;;
 		--no-security) security=false; shift ;;
@@ -259,22 +314,17 @@ if [ "${app_tags_only}" = "true" ] && [ -z "${app_slug}${app_id}" ]; then
 	exit 2
 fi
 
-if ! [[ "${approvals}" =~ ^[0-9]+$ ]]; then
-	echo "--approvals takes a number, not '${approvals}'" >&2
+if [ "${require_checks}" = "false" ] && [ ${#checks[@]} -gt 0 ]; then
+	echo "Give --check or --no-checks, not both" >&2
 	exit 2
 fi
-
-case "${admin_bypass}" in
-	always | pull_request | none) ;;
-	*) echo "--admin-bypass must be always, pull_request or none" >&2; exit 2 ;;
-esac
 
 case "${new_visibility}" in
 	"" | public | private) ;;
 	*) echo "--visibility must be public or private" >&2; exit 2 ;;
 esac
 
-if [ ${#checks[@]} -eq 0 ]; then
+if [ "${require_checks}" = "true" ] && [ ${#checks[@]} -eq 0 ]; then
 	checks=("CI Result")
 fi
 
@@ -315,8 +365,8 @@ run_api_body() {
 
 # What GitHub offers depends on the visibility and the owner’s plan.
 repo_info="$(gh api "repos/${repo}" \
-	--jq '[.visibility, .owner.type, .owner.login, (.homepage // "")] | @tsv')"
-IFS=$'\t' read -r visibility owner_type owner current_homepage <<<"${repo_info}"
+	--jq '[.visibility, .owner.type, .owner.login, .default_branch, (.homepage // "")] | @tsv')"
+IFS=$'\t' read -r visibility owner_type owner default_branch current_homepage <<<"${repo_info}"
 plan=""
 
 if [ "${owner_type}" = "Organization" ]; then
@@ -367,15 +417,17 @@ if [ "${plan}" = "unknown" ]; then
 	echo "Warning: couldn't read the owner's plan, so assuming a paid one; calls it doesn't cover will fail" >&2
 fi
 
-# Rulesets need a paid plan on a private repository.
+# Rulesets and environments need a paid plan on a private repository.
 rulesets_allowed=true
+environments_allowed=true
 
 if [ "${private}" = "true" ] && [ "${paid}" = "false" ]; then
 	rulesets_allowed=false
+	environments_allowed=false
 fi
 
-# The App’s ID, for the rulesets’ bypass lists.
-bypass_actors='[]'
+# The App, for the rulesets’ bypass lists.
+app_actors='[]'
 
 if [ -n "${app_slug}" ]; then
 	if ! app_id="$(gh api "/apps/${app_slug}" --jq .id)"; then
@@ -400,27 +452,26 @@ elif [ -n "${app_id}" ]; then
 fi
 
 if [ -n "${app_id}" ]; then
-	bypass_actors="$(jq -n --argjson id "${app_id}" \
+	app_actors="$(jq -n --argjson id "${app_id}" \
 		'[{actor_id: $id, actor_type: "Integration", bypass_mode: "always"}]')"
 elif [ "${no_app}" = "false" ] && [ "${rulesets_allowed}" = "true" ] \
 	&& { [ "${branch_ruleset}" = "true" ] || [ "${tag_ruleset}" = "true" ]; }; then
 	echo "Warning: no --app-slug or --app-id, so the release App can't bypass the rulesets" >&2
 fi
 
-if [ "${admin_bypass}" != "none" ]; then
-	# 5 is the repository admin role.
-	bypass_actors="$(jq --arg mode "${admin_bypass}" \
-		'. + [{actor_id: 5, actor_type: "RepositoryRole", bypass_mode: $mode}]' \
-		<<<"${bypass_actors}")"
-fi
-
-# “Merge Hygiene” has the same list, but for the App with --app-tags-only.
-branch_bypass_actors="${bypass_actors}"
+# With --app-tags-only, the App bypasses nothing on the default branch.
+branch_app_actors="${app_actors}"
 
 if [ "${app_tags_only}" = "true" ]; then
-	branch_bypass_actors="$(jq 'map(select(.actor_type != "Integration"))' \
-		<<<"${bypass_actors}")"
+	branch_app_actors='[]'
 fi
+
+# Adds repository admins (role 5) to a bypass list, with this bypass mode.
+# GitHub allows `pull_request` only in a branch ruleset.
+with_admins() {
+	jq --arg mode "$2" \
+		'. + [{actor_id: 5, actor_type: "RepositoryRole", bypass_mode: $mode}]' <<<"$1"
+}
 
 # The ID of the repository’s own ruleset with this name, if any.
 ruleset_id() {
@@ -448,6 +499,18 @@ apply_ruleset() {
 	fi
 }
 
+# Deletes the named ruleset, if it exists.
+delete_ruleset() {
+	local id
+
+	id="$(ruleset_id "$1")"
+
+	if [ -n "${id}" ]; then
+		echo "Deleting ruleset '$1' (${id})"
+		run gh api --silent -X DELETE "repos/${repo}/rulesets/${id}"
+	fi
+}
+
 if [ "${labels}" = "true" ]; then
 	echo "Labels"
 	run gh label create "version:major" --repo "${repo}" --force \
@@ -468,15 +531,25 @@ if [ "${rulesets_allowed}" = "false" ] \
 fi
 
 if [ "${branch_ruleset}" = "true" ]; then
+	# First, so an older “Merge Hygiene” isn’t replaced before this protects the
+	# branch.
+	body="$(jq -n --argjson bypass "$(with_admins "${branch_app_actors}" pull_request)" '{
+		name: "Pull Requests Only",
+		target: "branch",
+		enforcement: "active",
+		conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
+		bypass_actors: $bypass,
+		rules: [{type: "update"}]
+	}')"
+	apply_ruleset "Pull Requests Only" "${body}"
+
 	# 15368 is GitHub Actions.
-	checks_json="$(printf '%s\n' "${checks[@]}" | jq -R . \
+	checks_json="$(printf '%s\n' "${checks[@]+"${checks[@]}"}" | jq -R 'select(. != "")' \
 		| jq -s '[.[] | {context: ., integration_id: 15368}]')"
 	body="$(jq -n \
-		--argjson bypass "${branch_bypass_actors}" \
+		--argjson bypass "${branch_app_actors}" \
 		--argjson checks "${checks_json}" \
 		--argjson signatures "${signatures}" \
-		--argjson pull_request "${pull_request}" \
-		--argjson approvals "${approvals}" \
 		'{
 			name: "Merge Hygiene",
 			target: "branch",
@@ -485,24 +558,19 @@ if [ "${branch_ruleset}" = "true" ]; then
 			bypass_actors: $bypass,
 			rules: (
 				(if $signatures then [{type: "required_signatures"}] else [] end)
-				+ [{type: "required_status_checks", parameters: {
+				+ (if $checks != [] then [{type: "required_status_checks", parameters: {
 					strict_required_status_checks_policy: false,
 					do_not_enforce_on_create: true,
 					required_status_checks: $checks
-				}}]
-				+ (if $pull_request then [{type: "pull_request", parameters: {
-					required_approving_review_count: $approvals,
-					dismiss_stale_reviews_on_push: false,
-					required_reviewers: [],
-					require_code_owner_review: false,
-					require_last_push_approval: false,
-					required_review_thread_resolution: false,
-					require_extra_approval_for_unattributed_changes: true,
-					allowed_merge_methods: ["merge", "squash", "rebase"]
 				}}] else [] end)
 			)
 		}')"
-	apply_ruleset "Merge Hygiene" "${body}"
+
+	if [ "$(jq '.rules | length' <<<"${body}")" -gt 0 ]; then
+		apply_ruleset "Merge Hygiene" "${body}"
+	else
+		delete_ruleset "Merge Hygiene"
+	fi
 
 	body="$(jq -n '{
 		name: "No force pushes or deletions",
@@ -514,18 +582,13 @@ if [ "${branch_ruleset}" = "true" ]; then
 	}')"
 	apply_ruleset "No force pushes or deletions" "${body}"
 
-	# The single ruleset earlier versions made; the two above replace it.
-	old_id="$(ruleset_id "default branch")"
-
-	if [ -n "${old_id}" ]; then
-		echo "Deleting the old ruleset 'default branch' (${old_id})"
-		run gh api --silent -X DELETE "repos/${repo}/rulesets/${old_id}"
-	fi
+	# The single ruleset earlier versions made; the ones above replace it.
+	delete_ruleset "default branch"
 fi
 
 if [ "${tag_ruleset}" = "true" ]; then
 	body="$(jq -n \
-		--argjson bypass "${bypass_actors}" \
+		--argjson bypass "$(with_admins "${app_actors}" always)" \
 		--arg pattern "${tag_pattern}" \
 		--argjson creation "${tag_creation}" \
 		'{
@@ -534,7 +597,7 @@ if [ "${tag_ruleset}" = "true" ]; then
 			enforcement: "active",
 			conditions: {ref_name: {include: [$pattern], exclude: []}},
 			bypass_actors: $bypass,
-			rules: ([{type: "deletion"}, {type: "non_fast_forward"}, {type: "update"}]
+			rules: ([{type: "deletion"}, {type: "update"}]
 				+ (if $creation then [{type: "creation"}] else [] end))
 		}')"
 	apply_ruleset "Release Tags" "${body}" "release tags"
@@ -580,23 +643,98 @@ for assignment in "${vars[@]+"${vars[@]}"}"; do
 	run gh variable set "${name}" --repo "${repo}" --body "${value}"
 done
 
-for assignment in "${secrets[@]+"${secrets[@]}"}"; do
+# Sets the secret in a NAME=VALUE or NAME=@FILE assignment; other arguments go
+# to `gh secret set`. A dry run never prints a value.
+set_secret() {
+	local assignment="$1" name value
+	shift
 	name="${assignment%%=*}"
 	value="${assignment#*=}"
-	echo "Secret ${name}"
 
 	if [ "${value:0:1}" = "@" ]; then
 		if [ "${dry_run}" = "true" ]; then
-			echo "+ gh secret set ${name} --repo ${repo} < ${value:1}"
+			echo "+ gh secret set ${name} --repo ${repo}${*:+ $*} < ${value:1}"
 		else
-			gh secret set "${name}" --repo "${repo}" < "${value:1}"
+			gh secret set "${name}" --repo "${repo}" "$@" < "${value:1}"
 		fi
 	elif [ "${dry_run}" = "true" ]; then
-		echo "+ gh secret set ${name} --repo ${repo} --body <value>"
+		echo "+ gh secret set ${name} --repo ${repo}${*:+ $*} --body <value>"
 	else
-		gh secret set "${name}" --repo "${repo}" --body "${value}"
+		gh secret set "${name}" --repo "${repo}" "$@" --body "${value}"
+	fi
+}
+
+for assignment in "${secrets[@]+"${secrets[@]}"}"; do
+	echo "Secret ${assignment%%=*}"
+	set_secret "${assignment}"
+done
+
+# The environment, which only the default branch’s runs may use.
+if [ "${environments_allowed}" = "true" ] \
+	&& { [ -n "${app_id}" ] || [ ${#env_secrets[@]} -gt 0 ]; }; then
+	echo "Environment ${environment}: ${default_branch} only"
+	environment_api="repos/${repo}/environments/${environment}"
+
+	# Setting it up again would clear any reviewers added by hand.
+	if [ "$(gh api "${environment_api}" \
+		--jq '.deployment_branch_policy.custom_branch_policies' 2> /dev/null || true)" != "true" ]; then
+		body='{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}'
+		run_api_body "${body}" -X PUT "${environment_api}"
+	fi
+
+	# Each policy’s ID, type and name; none if the environment is new (`gh`
+	# prints the error’s body, so its output counts only if it succeeds).
+	if ! policies="$(gh api "${environment_api}/deployment-branch-policies" \
+		--jq '.branch_policies[] | [.id, .type, .name] | @tsv' 2> /dev/null)"; then
+		policies=""
+	fi
+
+	policy_found=false
+
+	while IFS=$'\t' read -r policy_id policy_type policy_name; do
+		if [ -z "${policy_id}" ]; then
+			continue
+		elif [ "${policy_type}" = "branch" ] && [ "${policy_name}" = "${default_branch}" ]; then
+			policy_found=true
+		else
+			echo "Environment ${environment}: no longer for the ${policy_type} ${policy_name}"
+			run gh api --silent -X DELETE "${environment_api}/deployment-branch-policies/${policy_id}"
+		fi
+	done <<<"${policies}"
+
+	if [ "${policy_found}" = "false" ]; then
+		run gh api --silent -X POST "${environment_api}/deployment-branch-policies" \
+			-f "name=${default_branch}" -f type=branch
+	fi
+fi
+
+# The repository secrets’ names, one per line.
+repo_secrets="$(gh secret list --repo "${repo}" --json name --jq '.[].name' 2> /dev/null || true)"
+
+for assignment in "${env_secrets[@]+"${env_secrets[@]}"}"; do
+	name="${assignment%%=*}"
+
+	if [ "${environments_allowed}" = "false" ]; then
+		echo "Warning: a private repository needs GitHub Pro, Team or Enterprise for environments, so ${name} becomes a repository secret, which a workflow on any branch can read" >&2
+		set_secret "${assignment}"
+		continue
+	fi
+
+	echo "Secret ${name}, in the environment ${environment}"
+	set_secret "${assignment}" --env "${environment}"
+
+	# Any branch could still read this copy.
+	if grep -Fxq -- "${name}" <<<"${repo_secrets}"; then
+		echo "Deleting the repository secret ${name}"
+		run gh secret delete "${name}" --repo "${repo}"
+		repo_secrets="$(grep -Fxv -- "${name}" <<<"${repo_secrets}" || true)"
 	fi
 done
+
+if [ "${environments_allowed}" = "true" ] && [ -n "${app_id}" ] \
+	&& grep -Fxq RELEASE_APP_PRIVATE_KEY <<<"${repo_secrets}"; then
+	echo "Warning: RELEASE_APP_PRIVATE_KEY is a repository secret, so a workflow on any branch can read it and push as the App. Once the callers use v3, move it with --env-secret" >&2
+fi
 
 # The repository’s own settings, in one `gh repo edit`.
 edit_args=()
@@ -622,6 +760,12 @@ fi
 if [ "${delete_branch}" = "true" ]; then
 	echo "Delete branches on merge"
 	edit_args+=(--delete-branch-on-merge)
+fi
+
+if [ "${squash_only}" = "true" ]; then
+	echo "Squash merges only"
+	edit_args+=(--enable-squash-merge --enable-merge-commit=false --enable-rebase-merge=false)
+	edit_args+=(--squash-merge-commit-message pr-title)
 fi
 
 if [ "${wiki}" = "false" ]; then

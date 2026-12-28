@@ -9,7 +9,7 @@
 #
 # Drafts this repository’s own release when a full version tag is pushed, by
 # `tools/release.sh`, by `self-test.yml`’s `tag` job or by hand; the maintainer
-# reviews and publishes it. Moving the major tag (`v2`) doesn’t match.
+# reviews and publishes it. Moving the major tag (`v3`) doesn’t match.
 
 name: Release
 
