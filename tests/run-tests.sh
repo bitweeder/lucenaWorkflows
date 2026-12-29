@@ -863,6 +863,7 @@ case "$*" in
 	"api repos/bitweeder/example --jq "*)
 		jq -r "$4" <<<"{\"visibility\": \"${STUB_VISIBILITY:-public}\", \"default_branch\": \"main\", \"homepage\": \"${STUB_HOMEPAGE:-}\", \"owner\": {\"type\": \"${STUB_OWNER_TYPE:-User}\", \"login\": \"bitweeder\"}}" ;;
 	"api repos/bitweeder/example/pages") [ -n "${STUB_PAGES:-}" ] ;;
+	"api repos/bitweeder/example/branches/main --jq .protection.enabled") echo "${STUB_CLASSIC:-false}" ;;
 	# Like the real one, it prints an error’s body to stdout.
 	"api repos/bitweeder/example/environments/release --jq "*)
 		[ -n "${STUB_POLICIES:-}" ] || { echo '{"message":"Not Found"}'; exit 1; }
@@ -975,6 +976,11 @@ expect "rulesets: updated in place" 0 "Updating ruleset 'Merge Hygiene' \\(11\\)
 expect "rulesets: the branch is protected first" 0 "^Creating ruleset 'Pull Requests Only'\$" bash -c "$(declare -f settings with_rulesets); work='${work}' settings_stub='${settings_stub}' root='${root}'; with_rulesets '[{\"id\": 11, \"name\": \"Merge Hygiene\"}]' --app-id 777 | grep ' ruleset ' | head -n 1"
 expect "rulesets: release tags renamed" 0 "Updating ruleset 'Release Tags' \\(22\\)" with_rulesets '[{"id": 22, "name": "release tags"}]' --app-id 777
 expect "rulesets: old default branch deleted" 0 'gh api --silent -X DELETE repos/bitweeder/example/rulesets/33' with_rulesets '[{"id": 33, "name": "default branch"}]' --app-id 777
+
+expect "classic protection: warned about" 0 'main also has classic branch protection' in_state STUB_CLASSIC=true --app-id 777
+expect "classic protection: no warning without any" 0 '' lacks STUB_CLASSIC=false 'classic branch protection' --app-id 777
+expect "classic protection: no warning for a missing branch" 0 '' lacks 'STUB_CLASSIC={"message":"Branch_not_found"}' 'classic branch protection' --app-id 777
+expect "classic protection: none of our business with --no-branch-ruleset" 0 '' lacks STUB_CLASSIC=true 'classic branch protection' --app-id 777 --no-branch-ruleset
 
 # The `release` environment and its secrets.
 main_policy='[{"id":1,"type":"branch","name":"main"}]'

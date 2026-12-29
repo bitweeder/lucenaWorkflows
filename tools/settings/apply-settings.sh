@@ -211,8 +211,9 @@
 #     RELEASE_APP_PRIVATE_KEY=@app.private-key.pem`), once the repository’s
 #     callers on the default branch use v3: v2’s workflows can’t read them
 #     there
-#   - removing classic branch protection that duplicates the rulesets: classic
-#     protection can’t let an App bypass required checks
+#   - removing classic branch protection from the default branch: GitHub
+#     enforces it along with the rulesets, whose bypass lists don’t apply to
+#     it, so it can stop the App’s pushes. The script warns if there is any
 
 set -euo pipefail
 
@@ -819,6 +820,13 @@ if [ "${workflow_permissions}" = "true" ]; then
 		can_approve_pull_request_reviews: false
 	}')"
 	run_api_body "${body}" -X PUT "repos/${repo}/actions/permissions/workflow"
+fi
+
+# Last, so it isn’t lost among the rest. A missing branch has none.
+if [ "${branch_ruleset}" = "true" ] \
+	&& [ "$(gh api "repos/${repo}/branches/${default_branch}" \
+		--jq .protection.enabled 2> /dev/null || true)" = "true" ]; then
+	echo "Warning: ${default_branch} also has classic branch protection, which the rulesets' bypasses don't cover, so it can block the release App's pushes. Delete it: https://github.com/${repo}/settings/branches" >&2
 fi
 
 echo "Done"
