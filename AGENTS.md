@@ -15,7 +15,7 @@ Shared GitHub workflows, composite actions, CMake modules and settings scripts f
 - `tools/check-pins.sh` reports which pinned tools have a newer release; `tools/pins.conf` lists this repository’s. Run it before a release, and add a line when you pin something new. lucenaRepoT’s template holds an exact copy of the script for projects that ask for it, and its `Self Test` compares that with `v3`’s, so copy a change there too.
 - `tests/run-tests.sh` tests the scripts offline; `tests/fixture/` is a small project that uses every module.
 - Actions are pinned to full commit SHAs, with the tag in a comment; update both together. Dependabot watches them.
-- Never make a git commit on your own: leave every change uncommitted for the maintainer to review.
+- Commit only to branches you created (`lucena-bot/<topic>`), and open a pull request when the work is ready. Never commit to `main`, merge a pull request, push a tag, or add a `version:*` label: those are the maintainer’s.
 - Commit IDs can be 40 or 64 digits: this repository and lucenaRepoT use SHA-256, lucenaBAL and docker-claude SHA-1. Running the tests with `GIT_DEFAULT_HASH=sha256` covers the first.
 - License: University of Illinois/NCSA. Keep the existing file header blocks.
 
