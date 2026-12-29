@@ -33,7 +33,9 @@ fi
 major="v${BASH_REMATCH[1]}"
 tag="v${version}"
 
-git fetch origin main --tags
+# `--force`, because each release moves the major tag, on GitHub only when
+# `tag-merge.yml` makes it, and Git won’t otherwise update a tag it already has.
+git fetch --force origin main --tags
 [ "$(git rev-parse --abbrev-ref HEAD)" = "main" ] || { echo "Not on main" >&2; exit 1; }
 [ -z "$(git status --porcelain)" ] || { echo "The working tree isn't clean" >&2; exit 1; }
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "main isn't origin/main" >&2; exit 1; }
