@@ -29,6 +29,7 @@
 #   - doxygen-pages.yml’s Check Pages step, against a stub `gh`
 #   - lint.yml’s hadolint step, against a stub `hadolint`
 #   - tools/check-pins.sh, against a stub `curl`
+#   - tools/release.sh, against a local bare remote
 #   - tools/settings/apply-settings.sh’s rulesets, environment, secrets and
 #     repository settings, as dry runs
 # With `--fixture`, it also configures, builds, tests and packs
@@ -813,6 +814,37 @@ expect "pins: the record" 0 '^TOOL_SHA256_ARM64=a{64},TOOL_VERSION=1\.10\.0,$' \
 expect "pins: recorded, so current" 0 '^tool +1\.10\.0 +1\.10\.0 +ok$' check_pins 'tool github example/tool arm64=tool-{version}'
 expect "pins: --offline" 0 '^tool +1\.10\.0 +- +recorded$' check_pins 'tool github example/tool arm64=tool-{version}' --offline
 expect "pins: this repository’s list is valid" 0 'googletest +[0-9.]+ +- +recorded' bash "${root}/tools/check-pins.sh" --offline
+
+#	release.sh, in a clone whose major tag is older than the remote’s
+
+release_remote="${work}/release.git"
+release_clone="${work}/release"
+git init -q --bare -b main "${release_remote}"
+git clone -q "${release_remote}" "${release_clone}" 2> /dev/null
+
+(
+	cd "${release_clone}"
+	git config user.name test
+	git config user.email test@example.com
+	git checkout -q -B main
+	git commit -q --allow-empty -m one
+	git tag -a v2 -m old
+	git push -q origin main v2
+	old="$(git rev-parse v2)"
+	git commit -q --allow-empty -m two
+	git tag -fa v2 -m new > /dev/null
+	git push -q --force origin main v2
+	git update-ref refs/tags/v2 "${old}"
+)
+
+release() { (cd "${release_clone}" && bash "${root}/tools/release.sh" "$@"); }
+release_tag() { git --git-dir="${release_remote}" rev-parse "$1^{commit}"; }
+
+expect "release: a stale major tag doesn't stop it" 0 'Tagging .* v2\.1\.0 and moving v2$' release 2.1.0 --dry-run
+expect "release: tagged and pushed" 0 '' release 2.1.0
+expect "release: version tag on main" 0 "^$(git -C "${release_clone}" rev-parse main)\$" release_tag v2.1.0
+expect "release: major tag moved" 0 "^$(git -C "${release_clone}" rev-parse main)\$" release_tag v2
+expect "release: an existing version refused" 1 'already exists' release 2.1.0
 
 #	apply-settings.sh, as dry runs against a stub `gh` that knows one App
 
