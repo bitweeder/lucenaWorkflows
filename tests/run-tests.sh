@@ -1201,6 +1201,27 @@ SCRIPT
 	expect "googletest: from a mirror" 0 'from the mirror' \
 		cmake -S "${work}/mirrored" -B "${work}/mirrored/b" "-DLUCENA_GOOGLETEST_REPOSITORY=file://${mirror}"
 
+	# Only GitHub’s own HTTPS URLs change, and only when asked. The variables
+	# are unset first, in case this machine sets one.
+	git_url() {
+		local url="$1"
+		shift
+		env -u LUCENA_GIT_SSH "$@" "-DURL=${url}" -P "${work}/git-url.cmake"
+	}
+	# shellcheck disable=SC2016 # CMake expands these, not the shell
+	printf '%s\n' "include (\"${root}/cmake/LucenaGitUrl.cmake\")" \
+		'lucena_git_url (url "${URL}")' 'message (STATUS "url=${url}")' > "${work}/git-url.cmake"
+	github='https://github.com/bitweeder/lucenaFoo.git'
+	expect "git url: unchanged by default" 0 "url=${github}\$" git_url "${github}" cmake
+	expect "git url: SSH from a CMake variable" 0 'url=ssh://git@github\.com/bitweeder/lucenaFoo\.git$' \
+		git_url "${github}" cmake -DLUCENA_GIT_SSH=ON
+	expect "git url: SSH from the environment" 0 'url=ssh://git@github\.com/bitweeder/lucenaFoo\.git$' \
+		git_url "${github}" LUCENA_GIT_SSH=ON cmake
+	expect "git url: the CMake variable wins" 0 "url=${github}\$" \
+		git_url "${github}" LUCENA_GIT_SSH=ON cmake -DLUCENA_GIT_SSH=OFF
+	expect "git url: other hosts are left alone" 0 'url=https://example\.com/https://github\.com/a\.git$' \
+		git_url 'https://example.com/https://github.com/a.git' cmake -DLUCENA_GIT_SSH=ON
+
 	# LucenaIdeSources only acts under Xcode, so claim to be that; the file
 	# list and the target don’t need it.
 	ide_dir="${work}/ide"

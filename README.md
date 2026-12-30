@@ -60,6 +60,7 @@ A tag pushed by hand joins at step 4; if no passing run is found, or its package
 | `LucenaFormat` | `lucena_add_format_targets()`: `format` and `format-dry` with clang-format, for the top-level project only. |
 | `LucenaIdeSources` | `lucena_add_ide_sources()`: lists the project’s files, headers and docs included, in a generated Xcode project’s navigator. |
 | `LucenaGoogleTest` | `lucena_fetch_googletest()`: GoogleTest set up so it never reaches the package, and so MSVC-style front ends don’t get two `/std:` flags; `LUCENA_GOOGLETEST_REPOSITORY` fetches it from a mirror. `lucena_discover_tests()`: `gtest_discover_tests` with a time limit that suits slow Windows runners. |
+| `LucenaGitUrl` | `lucena_git_url()`: the URL to fetch a dependency from. With `LUCENA_GIT_SSH` on, as a CMake or environment variable, GitHub’s HTTPS URLs become SSH ones, for private repositories. |
 | `LucenaPackage` | `lucena_install_package()`: install rules, CMake package files and CPack for header-only libraries, compiled libraries and applications. |
 | `LucenaInstallTest` | `lucena_add_install_test()`: installs the build tree, checks nothing strays outside the package’s directories, and builds a `find_package` consumer against it. |
 | `LucenaTargetPlatform` | `lucena_target_platform()`: `<PREFIX>_TARGET_OS_*` and `<PREFIX>_PACKAGING_API` definitions, applied in the consumer’s configure for platform-independent packages. `-DLUCENA_TARGET_PLATFORM=EMPTY` selects the placeholder Empty platform on any system. |
