@@ -1222,6 +1222,51 @@ SCRIPT
 	expect "git url: other hosts are left alone" 0 'url=https://example\.com/https://github\.com/a\.git$' \
 		git_url 'https://example.com/https://github.com/a.git' cmake -DLUCENA_GIT_SSH=ON
 
+	# A dependency whose `version.txt` says which tag was fetched.
+	ref_dep="${work}/ref-dep"
+	ref_dir="${work}/git-ref"
+	new_repo "${ref_dep}"
+	ref_release() {
+		echo "$1" > "${ref_dep}/version.txt"
+		git -C "${ref_dep}" add version.txt
+		git -C "${ref_dep}" commit -qm "$1"
+		git -C "${ref_dep}" -c tag.gpgsign=false tag -a "$1" -m "$1"
+	}
+	for tag in v1.2.9 v1.2.10 v1.2.11-rc1 v1.2 v1.20.30 v1.3.0; do ref_release "${tag}"; done
+	mkdir -p "${ref_dir}"
+	# shellcheck disable=SC2016 # CMake expands these, not the shell
+	printf '%s\n' 'cmake_minimum_required (VERSION 3.30)' 'project (ref LANGUAGES NONE)' \
+		'include (FetchContent)' "include (\"${root}/cmake/LucenaGitRef.cmake\")" \
+		'lucena_git_ref (ref lucenaFoo "${URL}" "${REF}")' 'message (STATUS "ref=${ref}")' \
+		'if (FETCH)' 'FetchContent_Declare (lucenaFoo GIT_REPOSITORY "${URL}" GIT_TAG "${ref}" GIT_SHALLOW TRUE)' \
+		'FetchContent_MakeAvailable (lucenaFoo)' 'file (READ "${lucenafoo_SOURCE_DIR}/version.txt" got)' \
+		'message (STATUS "got=${got}")' 'endif ()' > "${ref_dir}/CMakeLists.txt"
+	git_ref() {
+		local build="$1" ref="$2"
+		shift 2
+		cmake -S "${ref_dir}" -B "${ref_dir}/${build}" "-DURL=file://${ref_dep}" "-DREF=${ref}" "$@"
+	}
+	expect "git ref: newest patch release" 0 'ref=v1\.2\.10$' git_ref b1 v1.2 -DFETCH=ON
+	expect "git ref: says what it uses" 0 'lucenaFoo v1\.2: using v1\.2\.10$' git_ref b1 v1.2
+	expect "git ref: an exact tag is left alone" 0 'ref=v1\.2\.9$' git_ref b2 v1.2.9
+	expect "git ref: a branch is left alone" 0 'ref=main$' git_ref b2 main
+	expect "git ref: a major version is left alone" 0 'ref=v1$' git_ref b2 v1
+	expect "git ref: no such minor version" 0 'has no v1\.4 release' git_ref b2 v1.4
+	expect "git ref: a local checkout needs no lookup" 0 'ref=v1\.2$' \
+		git_ref b3 v1.2 "-DFETCHCONTENT_SOURCE_DIR_LUCENAFOO=${ref_dep}"
+	ref_release v1.2.11
+	expect "git ref: updates can be turned off" 0 'ref=v1\.2\.10$' \
+		git_ref b1 v1.2 -DFETCHCONTENT_UPDATES_DISCONNECTED=ON
+	expect "git ref: an existing build directory moves on" 0 'got=v1\.2\.11$' \
+		git_ref b1 v1.2 -DFETCHCONTENT_UPDATES_DISCONNECTED=OFF
+	mv "${ref_dep}" "${ref_dep}-gone"
+	expect "git ref: unreachable, so the last one found" 0 'using v1\.2\.11, the last one found; couldn.*t read' \
+		git_ref b1 v1.2
+	expect "git ref: the build still works then" 0 'got=v1\.2\.11$' git_ref b1 v1.2
+	expect "git ref: unreachable, with none found before" 0 'no patch release found; couldn.*t read' git_ref b4 v1.2
+	expect "git ref: fully disconnected" 0 'using v1\.2\.11, the last one found; FetchContent is' \
+		git_ref b1 v1.2 -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+
 	# LucenaIdeSources only acts under Xcode, so claim to be that; the file
 	# list and the target don’t need it.
 	ide_dir="${work}/ide"
