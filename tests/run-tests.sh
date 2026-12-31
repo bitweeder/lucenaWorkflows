@@ -1116,6 +1116,12 @@ if [ "${1:-}" = "--fixture" ]; then
 	expect "flag defaults: -O3 replaced" 0 '' lacks_option LIBRARY lwFixture.cpp ' -O3 '
 	expect "flag defaults: GoogleTest gets them too" 0 ' -Os ' compile_command LIBRARY gtest-all.cc
 	expect "target defaults: warnings" 0 ' -Wshadow ' compile_command LIBRARY lwFixture.cpp
+	if grep -qs 'CMAKE_CXX_COMPILER_ID "GNU"' "${work}"/fixture-LIBRARY/CMakeFiles/*/CMakeCXXCompiler.cmake; then
+		expect "target defaults: no ABI notes from GCC" 0 ' -Wno-psabi ' compile_command LIBRARY lwFixture.cpp
+	else
+		echo "skipped: no ABI notes from GCC (needs GCC)"
+	fi
+
 	expect "target defaults: not for GoogleTest" 0 '' lacks_option LIBRARY gtest-all.cc ' -ffunction-sections '
 	expect "target defaults: LTO" 0 ' -flto' compile_command LIBRARY lwFixtureTest.cpp
 	expect "target defaults: NO_LTO" 0 '' lacks_option LIBRARY lwFixture.cpp ' -flto'
