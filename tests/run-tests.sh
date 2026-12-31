@@ -1085,6 +1085,20 @@ if [ "${1:-}" = "--fixture" ]; then
 	expect "no build type: test" 0 '100% tests passed' ctest --test-dir "${build}" --output-on-failure
 	expect "no build type: test again" 0 '100% tests passed' ctest --test-dir "${build}" --output-on-failure
 
+	# Another C++ version reaches the library, its tests and the installed
+	# package’s consumer.
+	build="${work}/fixture-cxx23"
+	expect "C++23: configure" 0 '' cmake -S "${root}/tests/fixture" -B "${build}" \
+		-DCMAKE_BUILD_TYPE=Release -DLWF_KIND=LIBRARY -DCMAKE_CXX_STANDARD=23 \
+		-DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+		"${gtest_args[@]+"${gtest_args[@]}"}"
+	expect "C++23: build" 0 '' cmake --build "${build}"
+	expect "C++23: test" 0 '100% tests passed' ctest --test-dir "${build}" -C Release --output-on-failure
+	expect "C++23: library and tests" 0 '^2$' \
+		bash -c "jq -r '.[] | select(.file | test(\"/lwFixture(Test)?.cpp\$\")) | .command' '${build}/compile_commands.json' | grep -Ec 'std=c[+][+](23|2b)'"
+	expect "C++23: the consumer" 0 'std=(c|gnu)[+][+](23|2b)' \
+		grep -r 'CXX_FLAGS' "${build}/tests/lwFixtureInstall.FindPackage/Release/consumer" --include=flags.make
+
 	# The Empty platform, in the build tree and in the installed package’s
 	# consumer, which prints the platform it was given.
 	build="${work}/fixture-empty"
@@ -1193,6 +1207,60 @@ SCRIPT
 	printf '%s\n' 'cmake_minimum_required (VERSION 3.30)' 'project (siblings LANGUAGES CXX)' \
 		'add_subdirectory (a)' 'add_subdirectory (b)' > "${siblings_dir}/CMakeLists.txt"
 	expect "modules: the second of two sibling projects is set up" 0 'b is set up$' cmake -S "${siblings_dir}" -B "${siblings_dir}/build"
+
+	# The C++ version, passed on from a project to its subproject and its
+	# users. `ID`, `VARIANT` and `VERSION` stand in for another compiler: only
+	# CMake reads them, and nothing is built.
+	std_dir="${work}/cxx-standard"
+	mkdir -p "${std_dir}/sub"
+	# shellcheck disable=SC2016 # CMake expands these, not the shell
+	printf '%s\n' 'cmake_minimum_required (VERSION 3.30)' 'project (standard LANGUAGES CXX)' \
+		"list (APPEND CMAKE_MODULE_PATH \"${root}/cmake\")" \
+		'if (ID)' 'set (CMAKE_CXX_COMPILER_ID ${ID})' 'set (CMAKE_CXX_COMPILER_FRONTEND_VARIANT ${VARIANT})' \
+		'set (CMAKE_CXX_COMPILER_VERSION ${VERSION})' 'set (CMAKE_CXX_SIMULATE_VERSION ${VERSION})' 'endif ()' \
+		'include (LucenaProject)' 'lucena_project_defaults (MSVC_LATEST)' 'add_subdirectory (sub)' \
+		'add_library (user OBJECT user.cpp)' 'target_link_libraries (user PRIVATE sub)' \
+		'lucena_target_cxx_standard (user PRIVATE)' 'get_target_property (own user CXX_STANDARD)' \
+		'message (STATUS "chosen=${LUCENA_CXX_STANDARD} own=${own}")' \
+		'file (GENERATE OUTPUT flags.txt CONTENT "[$<TARGET_PROPERTY:user,COMPILE_OPTIONS>][$<TARGET_PROPERTY:user,COMPILE_FEATURES>]\n" TARGET user)' \
+		> "${std_dir}/CMakeLists.txt"
+	# shellcheck disable=SC2016 # CMake expands these, not the shell
+	printf '%s\n' 'project (sub LANGUAGES CXX)' 'include (LucenaProject)' \
+		'lucena_project_defaults (CXX_STANDARD 20 MSVC_LATEST)' 'add_library (sub INTERFACE)' \
+		'lucena_target_cxx_standard (sub INTERFACE MINIMUM 20 MSVC_MINIMUM ${MSVC_MINIMUM})' > "${std_dir}/sub/CMakeLists.txt"
+	touch "${std_dir}/user.cpp"
+	cxx_standard() {
+		rm -rf "${std_dir}/b"
+		cmake -S "${std_dir}" -B "${std_dir}/b" -DMSVC_MINIMUM=19.40 "$@" 2>&1 && cat "${std_dir}/b/flags.txt"
+	}
+	# The message, on one line, if it fails as it should.
+	cxx_standard_fails() {
+		local out
+		rm -rf "${std_dir}/b"
+		! out="$(cmake -S "${std_dir}" -B "${std_dir}/b" "$@" 2>&1)" && tr -s '\n ' ' ' <<<"${out}"
+	}
+	as_msvc=(-DID=MSVC -DVARIANT=MSVC -DVERSION=19.52.1)
+	as_clang_cl=(-DID=Clang -DVARIANT=MSVC -DVERSION=19.52)
+	expect "C++ version: the project’s default, for its subproject too" 0 '^\[;*\]\[(cxx_std_26;?)+\]$' cxx_standard
+	expect "C++ version: CMAKE_CXX_STANDARD" 0 '^\[;*\]\[(cxx_std_23;?)+\]$' cxx_standard -DCMAKE_CXX_STANDARD=23
+	expect "C++ version: LUCENA_CXX_STANDARD wins" 0 '^\[;*\]\[(cxx_std_23;?)+\]$' \
+		cxx_standard -DCMAKE_CXX_STANDARD=17 -DLUCENA_CXX_STANDARD=23
+	expect "C++ version: too old" 0 'sub needs C\+\+20 or later' \
+		cxx_standard_fails -DCMAKE_CXX_STANDARD=17
+	expect "C++ version: C++98 is older" 0 'sub needs C\+\+20 or later' \
+		cxx_standard_fails -DCMAKE_CXX_STANDARD=98
+	expect "C++ version: MSVC, by default" 0 '^\[(/std:c\+\+latest;?)+\]\[;*\]$' cxx_standard "${as_msvc[@]}"
+	expect "C++ version: MSVC, C++23" 0 '^\[;*(/std:c\+\+23;*)+\]\[;*\]$' cxx_standard "${as_msvc[@]}" -DCMAKE_CXX_STANDARD=23
+	expect "C++ version: MSVC, one flag only" 0 'chosen=23 own=own-NOTFOUND' cxx_standard "${as_msvc[@]}" -DCMAKE_CXX_STANDARD=23
+	expect "C++ version: MSVC before its C++23 mode" 0 '^\[;*(/std:c\+\+latest;*)+\]\[;*\]$' \
+		cxx_standard -DID=MSVC -DVARIANT=MSVC -DVERSION=19.44 -DCMAKE_CXX_STANDARD=23
+	expect "C++ version: clang-cl, by default" 0 '^\[(/std:c\+\+latest;?)+\]\[;*\]$' cxx_standard "${as_clang_cl[@]}"
+	expect "C++ version: clang-cl, C++23" 0 '^\[;*(/clang:-std=c\+\+23;*)+\]\[;*\]$' \
+		cxx_standard "${as_clang_cl[@]}" -DCMAKE_CXX_STANDARD=23
+	expect "C++ version: MSVC too old" 0 'sub needs MSVC 14\.60 or later' \
+		cxx_standard_fails "${as_msvc[@]}" -DMSVC_MINIMUM=19.60
+	expect "C++ version: MSVC too old for clang-cl" 0 'sub needs MSVC 14\.60 or later' \
+		cxx_standard_fails "${as_clang_cl[@]}" -DMSVC_MINIMUM=19.60
 
 	# A stand-in GoogleTest in a local repository, so this needs no network.
 	mirror="${work}/googletest-mirror"

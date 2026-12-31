@@ -37,8 +37,8 @@
 		Extra arguments for the consumer’s configure.
 
 	The consumer is configured afresh, so the toolchain settings that matter
-	(compiler, flags, standard libraries, sysroots, module scanning and the
-	like) are handed over in an initial-cache script. With a multi-config
+	(compiler, flags, standard libraries, sysroots, module scanning, the
+	chosen C++ version and the like) are handed over in an initial-cache script. With a multi-config
 	generator, run `ctest -C <config>`.
 
 #]]
@@ -89,6 +89,7 @@ function (lucena_add_install_test)
 			CMAKE_OSX_ARCHITECTURES
 			CMAKE_CROSSCOMPILING_EMULATOR
 			LUCENA_TARGET_PLATFORM
+			LUCENA_CXX_STANDARD
 	)
 		if (DEFINED ${LUCENA_var} AND NOT "${${LUCENA_var}}" STREQUAL "")
 			string (REPLACE "\\" "\\\\" LUCENA_value "${${LUCENA_var}}")

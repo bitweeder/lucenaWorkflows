@@ -36,7 +36,7 @@ project ("lwFixture"
 	LANGUAGES CXX)
 
 include (LucenaProject)
-lucena_project_defaults (CXX_STANDARD 20)
+lucena_project_defaults (CXX_STANDARD 20 MSVC_LATEST)
 
 include (LucenaTargetDefaults)
 
@@ -79,7 +79,7 @@ target_include_directories (
 		$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
 )
 
-target_compile_features (lwFixture ${LWF_SCOPE} cxx_std_20)
+lucena_target_cxx_standard (lwFixture ${LWF_SCOPE} MINIMUM 20)
 
 include (LucenaPackage)
 

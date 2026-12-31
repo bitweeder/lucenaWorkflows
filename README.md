@@ -52,7 +52,7 @@ A tag pushed by hand joins at step 4; if no passing run is found, or its package
 
 | Module | Provides |
 |---|---|
-| `LucenaProject` | Rejects in-source builds; `lucena_project_defaults()` (C++ standard, extensions off, hidden visibility, module scanning off) and `LUCENA_MSVC_FRONTEND`. |
+| `LucenaProject` | Rejects in-source builds; `lucena_project_defaults()` (C++ standard, extensions off, hidden visibility, module scanning off) and `LUCENA_MSVC_FRONTEND`. `lucena_target_cxx_standard()`: builds a target, and its users, as the C++ version chosen with `CMAKE_CXX_STANDARD`, or for the Lucena projects alone with `LUCENA_CXX_STANDARD`, on every compiler. |
 | `LucenaFlagDefaults` | Included before `project()`: Lucena’s optimization levels (`-Os` for Release, `-Oz` for MinSizeRel) in place of CMake’s, through `LucenaFlagOverrides`. |
 | `LucenaTargetDefaults` | `lucena_target_defaults()`: the settings of Lucena’s shared Xcode configuration files (warnings, Standard Library hardening, LTO, dead stripping) for one target, on every platform and with every generator. `LUCENA_BASE_OPTIONS`: the base warnings and MSVC conformance options to give each target with them. |
 | `LucenaVersion` | `lucena_generate_files()`: writes version-carrying files (e.g. a version header) into the source tree from templates; `lucena_version_string()`. |
