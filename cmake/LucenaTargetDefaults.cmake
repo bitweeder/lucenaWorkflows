@@ -264,6 +264,9 @@ set (LUCENA_CLANG_WARNINGS
 #	Clang’s `-Wmissing-prototypes`; `-Wconversion` covers
 #	`-Wshorten-64-to-32`. `-Wmissing-braces` is left out: unlike Clang’s, it
 #	warns about the usual brace elision in `std::array<int, 2> a{1, 2}`.
+#	`-Wno-psabi` turns off notes, not warnings: on Arm, GCC gives one for each
+#	function whose parameters GCC 9 and older passed differently, which only
+#	matters when linking objects made by them.
 set (LUCENA_GCC_WARNINGS
 	-Wfloat-conversion
 	-Wempty-body
@@ -281,6 +284,7 @@ set (LUCENA_GCC_WARNINGS
 	-Wunused-parameter
 	-Wunused-variable
 	-Woverloaded-virtual
+	-Wno-psabi
 )
 
 if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
